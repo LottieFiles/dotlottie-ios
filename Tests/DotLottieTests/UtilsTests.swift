@@ -65,4 +65,19 @@ final class UtilsTests: XCTestCase {
         XCTAssertThrowsError(try verifyUrlType(url: "https://example.com/a.gif"))
         XCTAssertThrowsError(try verifyUrlType(url: "https://example.com/noextension"))
     }
+
+    // MARK: - isDotLottieURL
+
+    func testIsDotLottieURLIgnoresHost() {
+        XCTAssertFalse(isDotLottieURL("https://assets1.lottiefiles.com/packages/a.json"))
+        XCTAssertFalse(isDotLottieURL("https://assets.lottiefiles.com/packages/noextension"))
+        XCTAssertFalse(isDotLottieURL("https://example.com/a.json?source=b.lottie"))
+    }
+
+    func testIsDotLottieURLDetectsDotLottie() {
+        XCTAssertTrue(isDotLottieURL("https://assets.lottiefiles.com/packages/a.lottie"))
+        XCTAssertTrue(isDotLottieURL("https://example.com/a.lottie?token=1"))
+        XCTAssertTrue(isDotLottieURL("https://example.com/A.LOTTIE"))
+        XCTAssertTrue(isDotLottieURL("https://example.com/download?file=a.lottie"))
+    }
 }

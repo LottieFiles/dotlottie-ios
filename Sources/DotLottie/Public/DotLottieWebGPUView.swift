@@ -338,8 +338,8 @@ public class DotLottieWebGPUView: PlatformBase {
     ///
     /// The file is fetched asynchronously; once downloaded it is handed to the
     /// existing load path (which defers until the WebGPU canvas is ready). The
-    /// extension is inferred from the URL: a path containing `.lottie` is loaded
-    /// as dotLottie data, otherwise the body is treated as Lottie JSON.
+    /// extension is inferred from the URL: a `.lottie` path is loaded as dotLottie
+    /// data, otherwise the body is treated as Lottie JSON.
     ///
     /// - Returns: `true` if the URL was valid and a fetch was started; the actual
     ///   load result is delivered through the player's `Observer` (`onLoad` /
@@ -357,7 +357,7 @@ public class DotLottieWebGPUView: PlatformBase {
             }
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                if webURL.contains(".lottie") {
+                if isDotLottieURL(webURL) {
                     self.loadDotlottie(data: data)
                 } else {
                     self.loadAnimationData(String(decoding: data, as: UTF8.self))

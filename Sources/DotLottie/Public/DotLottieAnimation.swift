@@ -96,7 +96,7 @@ public final class DotLottieAnimation: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 do {
-                    if urlString.contains(".lottie") {
+                    if isDotLottieURL(urlString) {
                         try self.loadDotLottie(data: data)
                     } else {
                         let dataAsString = String(decoding: data, as: UTF8.self)
