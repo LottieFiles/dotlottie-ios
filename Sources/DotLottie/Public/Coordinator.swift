@@ -175,6 +175,12 @@ public class Coordinator: NSObject, MTKViewDelegate {
 #endif
     }
     
+    static func elapsedMilliseconds(from lastDraw: CFTimeInterval, to now: CFTimeInterval, lastPlay: CFTimeInterval) -> Float {
+        guard lastDraw != 0 else { return 0 }
+        // A paused view can leave the window and miss every draw until playback resumes.
+        return Float(max(0, now - max(lastDraw, lastPlay)) * 1000)
+    }
+
     public func draw(in view: MTKView) {
 #if os(macOS)
         // Set up observer on first draw when we know the view is in a window
@@ -194,7 +200,7 @@ public class Coordinator: NSObject, MTKViewDelegate {
         }
 
         let now = CACurrentMediaTime()
-        let dt = lastDrawTime == 0 ? Float(0) : Float((now - lastDrawTime) * 1000)
+        let dt = Self.elapsedMilliseconds(from: lastDrawTime, to: now, lastPlay: viewModel.player.lastPlayTime)
         lastDrawTime = now
 
         if let frame = viewModel.tick(milliseconds: dt) {
