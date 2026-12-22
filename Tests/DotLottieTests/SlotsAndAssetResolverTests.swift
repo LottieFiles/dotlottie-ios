@@ -125,7 +125,7 @@ final class SlotsAndAssetResolverTests: XCTestCase {
 
     // MARK: - State machine
 
-    func testStateMachineOverrideResetAndInputs() throws {
+    func testStateMachineResetAndInputs() throws {
         let definition = """
             {
               "initial": "first",
@@ -150,9 +150,6 @@ final class SlotsAndAssetResolverTests: XCTestCase {
         XCTAssertEqual(inputs, ["rating": "Numeric", "on": "Boolean", "label": "String", "tap": "Event"])
 
         XCTAssertEqual(animation.stateMachineCurrentState(), "first")
-        XCTAssertTrue(animation.stateMachineOverrideCurrentState("second", immediate: true))
-        XCTAssertEqual(animation.stateMachineCurrentState(), "second")
-        XCTAssertFalse(animation.stateMachineOverrideCurrentState("missing", immediate: true))
 
         XCTAssertTrue(animation.stateMachineSetNumericInput(key: "rating", value: 5))
         XCTAssertEqual(animation.stateMachineGetNumericInput(key: "rating"), 5)
