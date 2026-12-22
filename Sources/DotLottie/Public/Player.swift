@@ -8,9 +8,15 @@
 import Foundation
 import CoreGraphics
 import DotLottiePlayer
+#if !os(watchOS)
+import QuartzCore
+#endif
 
 class Player: ObservableObject {
     private let dotLottiePlayer: DotLottiePlayer
+#if !os(watchOS)
+    private(set) var lastPlayTime: CFTimeInterval = 0
+#endif
 
     public var WIDTH: UInt32 = 512
     public var HEIGHT: UInt32 = 512
@@ -251,7 +257,14 @@ class Player: ObservableObject {
     
     @discardableResult
     public func play() -> Bool {
-        dotLottiePlayer.play()
+#if os(watchOS)
+        return dotLottiePlayer.play()
+#else
+        let wasPlaying = dotLottiePlayer.isPlaying()
+        guard dotLottiePlayer.play() else { return false }
+        if !wasPlaying { lastPlayTime = CACurrentMediaTime() }
+        return true
+#endif
     }
     
     @discardableResult
