@@ -74,6 +74,13 @@ final class UtilsTests: XCTestCase {
         XCTAssertFalse(isDotLottieURL("https://example.com/a.json?source=b.lottie"))
     }
 
+    func testHasZipSignature() {
+        XCTAssertTrue(hasZipSignature(Fixtures.coffeeLottie))
+        XCTAssertFalse(hasZipSignature(Data(Fixtures.flowJSON.utf8)))
+        XCTAssertFalse(hasZipSignature(Data([0x50, 0x4B])))
+        XCTAssertFalse(hasZipSignature(Data()))
+    }
+
     func testIsDotLottieURLDetectsDotLottie() {
         XCTAssertTrue(isDotLottieURL("https://assets.lottiefiles.com/packages/a.lottie"))
         XCTAssertTrue(isDotLottieURL("https://example.com/a.lottie?token=1"))

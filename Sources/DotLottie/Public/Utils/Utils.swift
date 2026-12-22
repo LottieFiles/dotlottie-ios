@@ -138,6 +138,11 @@ func getAnimationWidthHeight(animationData: String) throws -> (UInt32, UInt32) {
 }
 
 
+/// Whether `data` begins with the ZIP local file header, as every .lottie file does.
+func hasZipSignature(_ data: Data) -> Bool {
+    data.starts(with: [0x50, 0x4B, 0x03, 0x04])
+}
+
 /// Whether the body fetched from a web URL should be loaded as dotLottie (zip) data.
 ///
 /// The host is ignored: `assets.lottiefiles.com` contains `.lottie` but serves JSON too.

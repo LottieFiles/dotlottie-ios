@@ -52,6 +52,21 @@ final class WebURLLoadingTests: XCTestCase {
         XCTAssertGreaterThan(animation.totalFrames(), 0)
     }
 
+    func testWebURLLoadsDotLottieWithoutExtension() {
+        StubURLProtocol.response = .init(status: 200, data: Fixtures.coffeeLottie)
+        let animation = DotLottieAnimation(webURL: "https://stub.test/download/123", config: AnimationConfig())
+        XCTAssertTrue(waitUntilLoaded(animation), "a .lottie body should load whatever the URL looks like")
+        XCTAssertFalse(animation.error())
+        XCTAssertGreaterThan(animation.totalFrames(), 0)
+    }
+
+    func testWebURLLoadsJSONFromLottieFilesHost() {
+        StubURLProtocol.response = .init(status: 200, data: Data(Fixtures.flowJSON.utf8))
+        let animation = DotLottieAnimation(webURL: "https://stub.test/assets.lottiefiles/animation.json", config: AnimationConfig())
+        XCTAssertTrue(waitUntilLoaded(animation), "a JSON body should load when the URL contains .lottie outside the extension")
+        XCTAssertFalse(animation.error())
+    }
+
     func testWebURLServerErrorSetsErrorFlag() {
         StubURLProtocol.response = .init(status: 500, data: Data())
         let animation = DotLottieAnimation(webURL: "https://stub.test/missing.json", config: AnimationConfig())

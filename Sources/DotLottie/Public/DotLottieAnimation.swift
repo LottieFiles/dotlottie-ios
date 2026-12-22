@@ -96,7 +96,7 @@ public final class DotLottieAnimation: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 do {
-                    if isDotLottieURL(urlString) {
+                    if hasZipSignature(data) || isDotLottieURL(urlString) {
                         try self.loadDotLottie(data: data)
                     } else {
                         let dataAsString = String(decoding: data, as: UTF8.self)
