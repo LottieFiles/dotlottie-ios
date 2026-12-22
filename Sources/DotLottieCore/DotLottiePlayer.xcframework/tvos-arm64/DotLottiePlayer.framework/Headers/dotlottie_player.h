@@ -27,6 +27,22 @@ typedef enum dotlottieDotLottieResult {
   AnimationNotLoaded = 4,
   InsufficientCondition = 5,
   FeatureNotEnabled = 6,
+  /**
+   * The caller's buffer cannot hold the string; `size_out` has the size needed.
+   */
+  BufferTooSmall = 7,
+  /**
+   * The data is not a readable .lottie archive.
+   */
+  InvalidArchive = 8,
+  /**
+   * The .lottie archive has no animation with that id, or none at all.
+   */
+  AnimationNotFound = 9,
+  /**
+   * The animation data is not Lottie JSON the renderer can load.
+   */
+  InvalidAnimation = 10,
 } dotlottieDotLottieResult;
 
 typedef enum dotlottieMode {
@@ -280,7 +296,19 @@ typedef struct dotlottieStateMachineInternalEvent {
 extern "C" {
 #endif // __cplusplus
 
-struct dotlottiePlayer *dotlottie_new_player(uint32_t threads);
+/**
+ * Set how many worker threads the rendering engine uses. The engine is shared
+ * by every player in the process, so call this before creating the first one.
+ * `0`, the default, renders on the calling thread.
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InsufficientCondition` if players exist and run on a
+ *   different count
+ */
+enum dotlottieDotLottieResult dotlottie_set_threads(uint32_t threads);
+
+struct dotlottiePlayer *dotlottie_new_player(void);
 
 enum dotlottieDotLottieResult dotlottie_load_font(const char *name,
                                                   const uint8_t *data,
@@ -290,15 +318,46 @@ enum dotlottieDotLottieResult dotlottie_unload_font(const char *name);
 
 enum dotlottieDotLottieResult dotlottie_destroy(struct dotlottiePlayer *ptr);
 
+/**
+ * Load an animation from Lottie JSON.
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidAnimation` if the data is not Lottie JSON the renderer can load
+ * - `DotLottieResult::InvalidParameter` if a pointer is NULL
+ */
 enum dotlottieDotLottieResult dotlottie_load_animation_data(struct dotlottiePlayer *ptr,
                                                             const char *animation_data);
 
 enum dotlottieDotLottieResult dotlottie_load_animation_path(struct dotlottiePlayer *ptr,
                                                             const char *animation_path);
 
+/**
+ * Load another animation of the loaded .lottie archive by its id.
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InsufficientCondition` if no .lottie archive is loaded
+ * - `DotLottieResult::AnimationNotFound` if the archive has no animation with that id
+ * - `DotLottieResult::InvalidAnimation` if the animation is not Lottie JSON the renderer can load
+ * - `DotLottieResult::InvalidParameter` if a pointer is NULL
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `dotlottie` feature
+ */
 enum dotlottieDotLottieResult dotlottie_load_animation(struct dotlottiePlayer *ptr,
                                                        const char *animation_id);
 
+/**
+ * Load a .lottie archive and its initial animation.
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidArchive` if the data is not a readable .lottie archive
+ * - `DotLottieResult::ManifestNotAvailable` if the archive has no manifest
+ * - `DotLottieResult::AnimationNotFound` if the manifest's animation is not in the archive
+ * - `DotLottieResult::InvalidAnimation` if the animation is not Lottie JSON the renderer can load
+ * - `DotLottieResult::InvalidParameter` if a pointer is NULL or the size is 0
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `dotlottie` feature
+ */
 enum dotlottieDotLottieResult dotlottie_load_dotlottie_data(struct dotlottiePlayer *ptr,
                                                             const char *file_data,
                                                             uintptr_t file_size);
@@ -321,10 +380,12 @@ enum dotlottieDotLottieResult dotlottie_set_asset_resolver(struct dotlottiePlaye
  * # Parameters
  * - `ptr`: Pointer to the Player instance
  * - `buffer`: Buffer to store the JSON, or NULL to query required size
+ * - `capacity`: Size of `buffer` in bytes
  * - `size_out`: Pointer to receive the required buffer size (including null terminator)
  *
  * # Returns
  * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::BufferTooSmall` if `buffer` is smaller than the size needed
  * - `DotLottieResult::ManifestNotAvailable` if no manifest is available
  * - `DotLottieResult::InvalidParameter` if ptr is invalid
  * - `DotLottieResult::FeatureNotEnabled` if built without the `dotlottie` feature
@@ -332,6 +393,7 @@ enum dotlottieDotLottieResult dotlottie_set_asset_resolver(struct dotlottiePlaye
  */
 enum dotlottieDotLottieResult dotlottie_get_manifest(struct dotlottiePlayer *ptr,
                                                      char *buffer,
+                                                     uintptr_t capacity,
                                                      uintptr_t *size_out);
 
 enum dotlottieDotLottieResult dotlottie_set_mode(struct dotlottiePlayer *ptr,
@@ -488,22 +550,27 @@ enum dotlottieDotLottieResult dotlottie_get_segment(struct dotlottiePlayer *ptr,
  * # Parameters
  * - `ptr`: Pointer to the Player instance
  * - `buffer`: Buffer to store the marker name, or NULL to query required size
+ * - `capacity`: Size of `buffer` in bytes
  * - `size_out`: Pointer to receive the required buffer size (including null terminator)
  *
  * # Usage
  * ```c
+ * char name[64];
  * size_t size;
- * dotlottie_get_active_marker(player, NULL, &size);  // get required size
- * char* buf = malloc(size);
- * dotlottie_get_active_marker(player, buf, NULL);    // get string
+ * if (dotlottie_get_active_marker(player, name, sizeof name, &size) == BufferTooSmall) {
+ *     char* buf = malloc(size);
+ *     dotlottie_get_active_marker(player, buf, size, NULL);
+ * }
  * ```
  *
  * # Returns
  * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::BufferTooSmall` if `buffer` is smaller than the size needed
  * - `DotLottieResult::InvalidParameter` if no marker is set or player pointer is invalid
  */
 enum dotlottieDotLottieResult dotlottie_get_active_marker(struct dotlottiePlayer *ptr,
                                                           char *buffer,
+                                                          uintptr_t capacity,
                                                           uintptr_t *size_out);
 
 enum dotlottieDotLottieResult dotlottie_get_layout(struct dotlottiePlayer *ptr,
@@ -572,17 +639,21 @@ bool dotlottie_is_complete(struct dotlottiePlayer *ptr);
  *
  * # Parameters
  * - `ptr`: Pointer to the Player instance
- * - `buffer`: Pointer to the pixel buffer (must be width * height in size)
- * - `width`: Width of the buffer in pixels
- * - `height`: Height of the buffer in pixels
+ * - `buffer`: Pointer to the first pixel of the target (must hold at least
+ *   stride * (height - 1) + width pixels)
+ * - `stride`: Number of pixels between the start of consecutive rows. Pass
+ *   `width` unless the target is a region of a wider buffer
+ * - `width`: Width of the target in pixels
+ * - `height`: Height of the target in pixels
  * - `color_space`: Color space for the buffer
  *
  * # Returns
  * - `DotLottieResult::Success` on success
- * - `DotLottieResult::InvalidParameter` if buffer is too small or pointer is invalid
+ * - `DotLottieResult::InvalidParameter` if width exceeds stride or pointer is invalid
  */
 enum dotlottieDotLottieResult dotlottie_set_sw_target(struct dotlottiePlayer *ptr,
                                                       uint32_t *buffer,
+                                                      uint32_t stride,
                                                       uint32_t width,
                                                       uint32_t height,
                                                       enum dotlottieColorSpace color_space);
@@ -721,40 +792,48 @@ enum dotlottieDotLottieResult dotlottie_get_slot_ids_count(struct dotlottiePlaye
  * Returns a slot ID by index.
  *
  * Call `dotlottie_get_slot_ids_count` first to know how many IDs exist.
- * Pass `buffer = NULL` to query the required size via `size_out`.
+ * `capacity` is the size of `buffer` in bytes. Pass `buffer = NULL` to query the
+ * required size via `size_out`; a buffer that is too small returns `BufferTooSmall`.
  */
 enum dotlottieDotLottieResult dotlottie_get_slot_id(struct dotlottiePlayer *ptr,
                                                     uint32_t index,
                                                     char *buffer,
+                                                    uintptr_t capacity,
                                                     uintptr_t *size_out);
 
 /**
  * Returns the type name of a slot (e.g., "color", "scalar", "text").
  *
- * Pass `buffer = NULL` to query the required size via `size_out`.
+ * `capacity` is the size of `buffer` in bytes. Pass `buffer = NULL` to query the
+ * required size via `size_out`; a buffer that is too small returns `BufferTooSmall`.
  */
 enum dotlottieDotLottieResult dotlottie_get_slot_type(struct dotlottiePlayer *ptr,
                                                       const char *slot_id,
                                                       char *buffer,
+                                                      uintptr_t capacity,
                                                       uintptr_t *size_out);
 
 /**
  * Returns a slot value as a JSON string.
  *
- * Pass `buffer = NULL` to query the required size via `size_out`.
+ * `capacity` is the size of `buffer` in bytes. Pass `buffer = NULL` to query the
+ * required size via `size_out`; a buffer that is too small returns `BufferTooSmall`.
  */
 enum dotlottieDotLottieResult dotlottie_get_slot_str(struct dotlottiePlayer *ptr,
                                                      const char *slot_id,
                                                      char *buffer,
+                                                     uintptr_t capacity,
                                                      uintptr_t *size_out);
 
 /**
  * Returns all slots as a JSON string.
  *
- * Pass `buffer = NULL` to query the required size via `size_out`.
+ * `capacity` is the size of `buffer` in bytes. Pass `buffer = NULL` to query the
+ * required size via `size_out`; a buffer that is too small returns `BufferTooSmall`.
  */
 enum dotlottieDotLottieResult dotlottie_get_slots_str(struct dotlottiePlayer *ptr,
                                                       char *buffer,
+                                                      uintptr_t capacity,
                                                       uintptr_t *size_out);
 
 /**
@@ -818,15 +897,18 @@ enum dotlottieDotLottieResult dotlottie_get_marker(struct dotlottiePlayer *ptr,
  * # Parameters
  * - `ptr`: Pointer to the Player instance
  * - `buffer`: Buffer to store the ID, or NULL to query required size
+ * - `capacity`: Size of `buffer` in bytes
  * - `size_out`: Pointer to receive the required buffer size (including null terminator)
  *
  * # Returns
  * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::BufferTooSmall` if `buffer` is smaller than the size needed
  * - `DotLottieResult::FeatureNotEnabled` if built without the `dotlottie` feature
  * - `DotLottieResult::InvalidParameter` if no animation is active or player pointer is invalid
  */
 enum dotlottieDotLottieResult dotlottie_get_animation_id(struct dotlottiePlayer *ptr,
                                                          char *buffer,
+                                                         uintptr_t capacity,
                                                          uintptr_t *size_out);
 
 /**
@@ -835,15 +917,18 @@ enum dotlottieDotLottieResult dotlottie_get_animation_id(struct dotlottiePlayer 
  * # Parameters
  * - `ptr`: Pointer to the Player instance
  * - `buffer`: Buffer to store the ID, or NULL to query required size
+ * - `capacity`: Size of `buffer` in bytes
  * - `size_out`: Pointer to receive the required buffer size (including null terminator)
  *
  * # Returns
  * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::BufferTooSmall` if `buffer` is smaller than the size needed
  * - `DotLottieResult::FeatureNotEnabled` if built without the `theming` feature
  * - `DotLottieResult::InvalidParameter` if no theme is active or player pointer is invalid
  */
 enum dotlottieDotLottieResult dotlottie_get_theme_id(struct dotlottiePlayer *ptr,
                                                      char *buffer,
+                                                     uintptr_t capacity,
                                                      uintptr_t *size_out);
 
 enum dotlottieDotLottieResult dotlottie_set_viewport(struct dotlottiePlayer *ptr,
@@ -912,7 +997,11 @@ struct dotlottieDotLottieStateMachine *dotlottie_state_machine_load_data(struct 
  * - `require_user_interaction`: Whether user interaction is required before opening URLs
  *
  * # Returns
- * DotLottieResult::Success if started, error variant if failed
+ * - `DotLottieResult::Success` if started
+ * - `DotLottieResult::InsufficientCondition` if the state machine has no
+ *   states or names no initial state
+ * - `DotLottieResult::InvalidParameter` if a pointer is invalid or the initial
+ *   state the state machine names does not exist
  * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_start(struct dotlottieDotLottieStateMachine *sm,
@@ -984,12 +1073,24 @@ enum dotlottieDotLottieResult dotlottie_state_machine_post_pointer_exit(struct d
 
 /**
  * Fire a named event input
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if a pointer is invalid or the state
+ *   machine has no event with that name
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_fire_event(struct dotlottieDotLottieStateMachine *sm,
                                                                  const char *event_name);
 
 /**
  * Set a numeric input
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if a pointer is invalid or the state
+ *   machine has no numeric input with that name
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_set_numeric_input(struct dotlottieDotLottieStateMachine *sm,
                                                                         const char *key,
@@ -1007,6 +1108,12 @@ enum dotlottieDotLottieResult dotlottie_state_machine_set_seed(struct dotlottieD
 
 /**
  * Set a string input
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if a pointer is invalid or the state
+ *   machine has no string input with that name
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_set_string_input(struct dotlottieDotLottieStateMachine *sm,
                                                                        const char *key,
@@ -1014,6 +1121,12 @@ enum dotlottieDotLottieResult dotlottie_state_machine_set_string_input(struct do
 
 /**
  * Set a boolean input
+ *
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if a pointer is invalid or the state
+ *   machine has no boolean input with that name
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_set_boolean_input(struct dotlottieDotLottieStateMachine *sm,
                                                                         const char *key,
@@ -1033,16 +1146,19 @@ enum dotlottieDotLottieResult dotlottie_state_machine_get_numeric_input(struct d
  * - `sm`: Pointer to the StateMachineEngine instance
  * - `key`: Null-terminated C string with the input key
  * - `buffer`: Buffer to store the value, or NULL to query required size
+ * - `capacity`: Size of `buffer` in bytes
  * - `size_out`: Pointer to receive the required buffer size (including null terminator)
  *
  * # Returns
  * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::BufferTooSmall` if `buffer` is smaller than the size needed
  * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
  * - `DotLottieResult::InvalidParameter` if the input doesn't exist or pointers are invalid
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_get_string_input(struct dotlottieDotLottieStateMachine *sm,
                                                                        const char *key,
                                                                        char *buffer,
+                                                                       uintptr_t capacity,
                                                                        uintptr_t *size_out);
 
 /**
@@ -1058,37 +1174,29 @@ enum dotlottieDotLottieResult dotlottie_state_machine_get_boolean_input(struct d
  * # Parameters
  * - `sm`: Pointer to the StateMachineEngine instance
  * - `buffer`: Buffer to store the state name, or NULL to query required size
+ * - `capacity`: Size of `buffer` in bytes
  * - `size_out`: Pointer to receive the required buffer size (including null terminator)
  *
  * # Returns
  * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::BufferTooSmall` if `buffer` is smaller than the size needed
  * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
  * - `DotLottieResult::InvalidParameter` if pointer is invalid
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_get_current_state(struct dotlottieDotLottieStateMachine *sm,
                                                                         char *buffer,
+                                                                        uintptr_t capacity,
                                                                         uintptr_t *size_out);
-
-/**
- * Force the state machine into `state_name`, skipping transitions and guards.
- *
- * With `immediate` set, the new state's pipeline runs right away; otherwise it
- * runs on the next tick or input change.
- *
- * # Returns
- * - `DotLottieResult::Success` on success
- * - `DotLottieResult::Error` if the state does not exist
- * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
- * - `DotLottieResult::InvalidParameter` if a pointer is invalid
- */
-enum dotlottieDotLottieResult dotlottie_state_machine_override_current_state(struct dotlottieDotLottieStateMachine *sm,
-                                                                             const char *state_name,
-                                                                             bool immediate);
 
 /**
  * Reset an input to the initial value from the state machine definition.
  *
- * Does nothing while the state machine is stopped or when the input does not exist.
+ * # Returns
+ * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::InvalidParameter` if a pointer is invalid or the state
+ *   machine has no input with that name
+ * - `DotLottieResult::InsufficientCondition` if the state machine is stopped
+ * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_reset_input(struct dotlottieDotLottieStateMachine *sm,
                                                                   const char *key);
@@ -1103,21 +1211,25 @@ enum dotlottieDotLottieResult dotlottie_state_machine_get_inputs_count(struct do
  * Get the name of the input at `index`.
  *
  * Call `dotlottie_state_machine_get_inputs_count` first to know how many exist.
- * Pass `buffer = NULL` to query the required size via `size_out`.
+ * `capacity` is the size of `buffer` in bytes. Pass `buffer = NULL` to query the
+ * required size via `size_out`; a buffer that is too small returns `BufferTooSmall`.
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_get_input_name(struct dotlottieDotLottieStateMachine *sm,
                                                                      uint32_t index,
                                                                      char *buffer,
+                                                                     uintptr_t capacity,
                                                                      uintptr_t *size_out);
 
 /**
  * Get the type of the input at `index`: "Numeric", "Boolean", "String" or "Event".
  *
- * Pass `buffer = NULL` to query the required size via `size_out`.
+ * `capacity` is the size of `buffer` in bytes. Pass `buffer = NULL` to query the
+ * required size via `size_out`; a buffer that is too small returns `BufferTooSmall`.
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_get_input_type(struct dotlottieDotLottieStateMachine *sm,
                                                                      uint32_t index,
                                                                      char *buffer,
+                                                                     uintptr_t capacity,
                                                                      uintptr_t *size_out);
 
 /**
@@ -1126,15 +1238,18 @@ enum dotlottieDotLottieResult dotlottie_state_machine_get_input_type(struct dotl
  * # Parameters
  * - `sm`: Pointer to the StateMachineEngine instance
  * - `buffer`: Buffer to store the status, or NULL to query required size
+ * - `capacity`: Size of `buffer` in bytes
  * - `size_out`: Pointer to receive the required buffer size (including null terminator)
  *
  * # Returns
  * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::BufferTooSmall` if `buffer` is smaller than the size needed
  * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
  * - `DotLottieResult::InvalidParameter` if pointer is invalid
  */
 enum dotlottieDotLottieResult dotlottie_state_machine_get_status(struct dotlottieDotLottieStateMachine *sm,
                                                                  char *buffer,
+                                                                 uintptr_t capacity,
                                                                  uintptr_t *size_out);
 
 /**
@@ -1189,16 +1304,19 @@ int32_t dotlottie_state_machine_poll_internal_event(struct dotlottieDotLottieSta
  * - `runtime`: Pointer to the Player instance
  * - `state_machine_id`: Null-terminated C string with the state machine ID
  * - `buffer`: Buffer to store the JSON, or NULL to query required size
+ * - `capacity`: Size of `buffer` in bytes
  * - `size_out`: Pointer to receive the required buffer size (including null terminator)
  *
  * # Returns
  * - `DotLottieResult::Success` on success
+ * - `DotLottieResult::BufferTooSmall` if `buffer` is smaller than the size needed
  * - `DotLottieResult::FeatureNotEnabled` if built without the `state-machines` feature
  * - `DotLottieResult::InvalidParameter` if state machine not found or pointers are invalid
  */
 enum dotlottieDotLottieResult dotlottie_get_state_machine(struct dotlottiePlayer *runtime,
                                                           const char *state_machine_id,
                                                           char *buffer,
+                                                          uintptr_t capacity,
                                                           uintptr_t *size_out);
 
 /**

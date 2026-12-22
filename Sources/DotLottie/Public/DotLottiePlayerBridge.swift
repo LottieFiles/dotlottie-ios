@@ -383,16 +383,29 @@ public protocol StateMachineInternalObserver: AnyObject {
     func onMessage(message: String)
 }
 
+/// The engine's generic failure code. It is `Error` in the C header, a name Swift's own
+/// `Error` protocol also claims.
+private let engineFailure = dotlottieDotLottieResult(rawValue: 1)
+
 // MARK: - String Buffer Helper
 
-/// Two-call buffer API pattern: first call with nil to get required size, second to fill.
+/// Reads a string from a C getter that fills a caller buffer. A value that fits in 256 bytes
+/// takes one call and no heap buffer; a longer one reports its size and is read again.
 private func stringFromBufferAPI(
-    _ body: (_ buffer: UnsafeMutablePointer<CChar>?, _ sizeOut: UnsafeMutablePointer<UInt>?) -> dotlottieDotLottieResult
+    _ body: (_ buffer: UnsafeMutablePointer<CChar>?, _ capacity: UInt, _ sizeOut: UnsafeMutablePointer<UInt>?) -> dotlottieDotLottieResult
 ) -> String? {
+    let stackCapacity = 256
     var size: UInt = 0
-    guard body(nil, &size) == Success, size > 0 else { return nil }
+    var result = engineFailure
+    let short: String? = withUnsafeTemporaryAllocation(of: CChar.self, capacity: stackCapacity) { stack -> String? in
+        result = body(stack.baseAddress, UInt(stackCapacity), &size)
+        guard result == Success, size > 0, let base = stack.baseAddress else { return nil }
+        return String(cString: base)
+    }
+    if let short = short { return short }
+    guard result == BufferTooSmall, size > 0 else { return nil }
     var buffer = [CChar](repeating: 0, count: Int(size))
-    guard body(&buffer, nil) == Success else { return nil }
+    guard body(&buffer, size, &size) == Success else { return nil }
     return String(cString: buffer)
 }
 
@@ -423,14 +436,47 @@ public class DotLottiePlayer {
 
     private var assetResolverBoxes: [AssetResolverBox] = []
 
-    public init(config: Config, threads: UInt32 = 0) {
-        playerPtr = dotlottie_new_player(threads)
+    /// Why the last load call failed, or nil if it succeeded.
+    public private(set) var lastLoadError: DotLottieError?
+
+    public init(config: Config) {
+        playerPtr = dotlottie_new_player()
         applyConfig(config)
         startEventPolling()
     }
 
+    /// Sets how many worker threads the rendering engine uses. `0`, the default, renders on
+    /// the calling thread. The engine is shared by every player in the process, so call this
+    /// once before creating the first one. Returns false if players already exist and run on
+    /// a different count.
+    @discardableResult
+    public static func setThreads(_ threads: UInt32) -> Bool {
+        return dotlottie_set_threads(threads) == Success
+    }
+
+    /// Asks for `threads` on behalf of one player. The count stays as it is if other players
+    /// already run on a different one.
+    static func requestThreads(_ threads: UInt32) {
+        if !setThreads(threads) {
+            print("[DotLottie] threads: \(threads) ignored, the rendering engine is already running on a different thread count. Call DotLottiePlayer.setThreads(_:) before creating the first animation.")
+        }
+    }
+
+    @available(*, deprecated, message: "The thread count is shared by every player. Call DotLottiePlayer.setThreads(_:) once, before creating the first player.")
+    public convenience init(config: Config, threads: UInt32) {
+        DotLottiePlayer.requestThreads(threads)
+        self.init(config: config)
+    }
+
+    @available(*, deprecated, message: "The thread count is shared by every player. Call DotLottiePlayer.setThreads(_:) once, before creating the first player.")
     public static func withThreads(config: Config, threads: UInt32) -> DotLottiePlayer {
-        return DotLottiePlayer(config: config, threads: threads)
+        requestThreads(threads)
+        return DotLottiePlayer(config: config)
+    }
+
+    private func loaded(_ result: dotlottieDotLottieResult) -> Bool {
+        lastLoadError = DotLottieError(result)
+        return result == Success
     }
 
     private func applyConfig(_ config: Config) {
@@ -495,26 +541,26 @@ public class DotLottiePlayer {
     // MARK: - Loading
 
     public func loadAnimationData(animationData: String) -> Bool {
-        guard let ptr = playerPtr else { return false }
-        return animationData.withCString { dotlottie_load_animation_data(ptr, $0) == Success }
+        guard let ptr = playerPtr else { return loaded(engineFailure) }
+        return loaded(animationData.withCString { dotlottie_load_animation_data(ptr, $0) })
     }
 
     public func loadAnimationPath(animationPath: String) -> Bool {
-        guard let ptr = playerPtr else { return false }
-        return animationPath.withCString { dotlottie_load_animation_path(ptr, $0) == Success }
+        guard let ptr = playerPtr else { return loaded(engineFailure) }
+        return loaded(animationPath.withCString { dotlottie_load_animation_path(ptr, $0) })
     }
 
     public func loadAnimation(animationId: String) -> Bool {
-        guard let ptr = playerPtr else { return false }
-        return animationId.withCString { dotlottie_load_animation(ptr, $0) == Success }
+        guard let ptr = playerPtr else { return loaded(engineFailure) }
+        return loaded(animationId.withCString { dotlottie_load_animation(ptr, $0) })
     }
 
     public func loadDotlottieData(fileData: Data) -> Bool {
-        guard let ptr = playerPtr else { return false }
-        return fileData.withUnsafeBytes { (bufferPtr: UnsafeRawBufferPointer) in
-            guard let base = bufferPtr.baseAddress else { return false }
-            return dotlottie_load_dotlottie_data(ptr, base.assumingMemoryBound(to: CChar.self), UInt(bufferPtr.count)) == Success
-        }
+        guard let ptr = playerPtr else { return loaded(engineFailure) }
+        return loaded(fileData.withUnsafeBytes { (bufferPtr: UnsafeRawBufferPointer) in
+            guard let base = bufferPtr.baseAddress else { return InvalidParameter }
+            return dotlottie_load_dotlottie_data(ptr, base.assumingMemoryBound(to: CChar.self), UInt(bufferPtr.count))
+        })
     }
 
     // MARK: - Playback
@@ -681,7 +727,7 @@ public class DotLottiePlayer {
 
     public func getActiveMarker() -> String? {
         guard let ptr = playerPtr else { return nil }
-        return stringFromBufferAPI { dotlottie_get_active_marker(ptr, $0, $1) }
+        return stringFromBufferAPI { dotlottie_get_active_marker(ptr, $0, $1, $2) }
     }
 
     // MARK: - Configuration Setters
@@ -778,14 +824,18 @@ public class DotLottiePlayer {
 
     // MARK: - Renderer Targets
 
+    /// Renders into `buffer`. `stride` is the length of one buffer row in pixels, for a buffer
+    /// whose rows are wider than `width` (a padded `CVPixelBuffer`, for example); nil means
+    /// the rows are exactly `width` pixels.
     public func setSoftwareTarget(
         buffer: UnsafeMutablePointer<UInt32>,
         width: UInt32,
         height: UInt32,
+        stride: UInt32? = nil,
         colorSpace: ColorSpace = .argb8888
     ) -> Bool {
         guard let ptr = playerPtr else { return false }
-        return dotlottie_set_sw_target(ptr, buffer, width, height, colorSpace.cColorSpace) == Success
+        return dotlottie_set_sw_target(ptr, buffer, stride ?? width, width, height, colorSpace.cColorSpace) == Success
     }
 
     public func setGLTarget(
@@ -818,7 +868,7 @@ public class DotLottiePlayer {
     /// Returns the manifest parsed from JSON, or nil if no manifest is available.
     public func manifest() -> Manifest? {
         guard let ptr = playerPtr else { return nil }
-        guard let jsonString = stringFromBufferAPI({ dotlottie_get_manifest(ptr, $0, $1) }) else { return nil }
+        guard let jsonString = stringFromBufferAPI({ dotlottie_get_manifest(ptr, $0, $1, $2) }) else { return nil }
         return parseManifestJSON(jsonString)
     }
 
@@ -920,12 +970,12 @@ public class DotLottiePlayer {
 
     public func activeThemeId() -> String {
         guard let ptr = playerPtr else { return "" }
-        return stringFromBufferAPI({ dotlottie_get_theme_id(ptr, $0, $1) }) ?? ""
+        return stringFromBufferAPI({ dotlottie_get_theme_id(ptr, $0, $1, $2) }) ?? ""
     }
 
     public func activeAnimationId() -> String {
         guard let ptr = playerPtr else { return "" }
-        return stringFromBufferAPI({ dotlottie_get_animation_id(ptr, $0, $1) }) ?? ""
+        return stringFromBufferAPI({ dotlottie_get_animation_id(ptr, $0, $1, $2) }) ?? ""
     }
 
     // MARK: - Slots
@@ -970,7 +1020,7 @@ public class DotLottiePlayer {
         var mergedTextDoc: [String: Any] = ["t": text]
 
         if let existingStr = slotId.withCString({ idPtr in
-                stringFromBufferAPI { dotlottie_get_slot_str(ptr, idPtr, $0, $1) }
+                stringFromBufferAPI { dotlottie_get_slot_str(ptr, idPtr, $0, $1, $2) }
             }),
            let existingData = existingStr.data(using: .utf8),
            let existingValue = try? JSONSerialization.jsonObject(with: existingData) as? [String: Any],
@@ -1067,7 +1117,7 @@ public class DotLottiePlayer {
         var count: UInt32 = 0
         guard dotlottie_get_slot_ids_count(ptr, &count) == Success else { return [] }
         return (0..<count).compactMap { index in
-            stringFromBufferAPI { dotlottie_get_slot_id(ptr, index, $0, $1) }
+            stringFromBufferAPI { dotlottie_get_slot_id(ptr, index, $0, $1, $2) }
         }
     }
 
@@ -1075,7 +1125,7 @@ public class DotLottiePlayer {
     public func getSlotType(slotId: String) -> String? {
         guard let ptr = playerPtr else { return nil }
         let type = slotId.withCString { idPtr in
-            stringFromBufferAPI { dotlottie_get_slot_type(ptr, idPtr, $0, $1) }
+            stringFromBufferAPI { dotlottie_get_slot_type(ptr, idPtr, $0, $1, $2) }
         }
         return type?.isEmpty == false ? type : nil
     }
@@ -1084,7 +1134,7 @@ public class DotLottiePlayer {
     public func getSlotStr(slotId: String) -> String? {
         guard let ptr = playerPtr else { return nil }
         let json = slotId.withCString { idPtr in
-            stringFromBufferAPI { dotlottie_get_slot_str(ptr, idPtr, $0, $1) }
+            stringFromBufferAPI { dotlottie_get_slot_str(ptr, idPtr, $0, $1, $2) }
         }
         return json?.isEmpty == false ? json : nil
     }
@@ -1092,7 +1142,7 @@ public class DotLottiePlayer {
     /// Returns every slot's current value as a JSON object keyed by slot ID.
     public func getSlotsStr() -> String {
         guard let ptr = playerPtr else { return "{}" }
-        return stringFromBufferAPI { dotlottie_get_slots_str(ptr, $0, $1) } ?? "{}"
+        return stringFromBufferAPI { dotlottie_get_slots_str(ptr, $0, $1, $2) } ?? "{}"
     }
 
     /// Restores a slot to the value from the animation.
@@ -1278,7 +1328,7 @@ public class DotLottiePlayer {
     public func stateMachineGetStringInput(key: String) -> String {
         guard let smPtr = stateMachinePtr else { return "" }
         return key.withCString { keyPtr in
-            stringFromBufferAPI({ dotlottie_state_machine_get_string_input(smPtr, keyPtr, $0, $1) }) ?? ""
+            stringFromBufferAPI({ dotlottie_state_machine_get_string_input(smPtr, keyPtr, $0, $1, $2) }) ?? ""
         }
     }
 
@@ -1291,20 +1341,12 @@ public class DotLottiePlayer {
 
     public func stateMachineCurrentState() -> String {
         guard let smPtr = stateMachinePtr else { return "" }
-        return stringFromBufferAPI({ dotlottie_state_machine_get_current_state(smPtr, $0, $1) }) ?? ""
+        return stringFromBufferAPI({ dotlottie_state_machine_get_current_state(smPtr, $0, $1, $2) }) ?? ""
     }
 
     public func stateMachineStatus() -> String {
         guard let smPtr = stateMachinePtr else { return "" }
-        return stringFromBufferAPI({ dotlottie_state_machine_get_status(smPtr, $0, $1) }) ?? ""
-    }
-
-    /// Forces the state machine into `state`, skipping transitions and guards. With `immediate`,
-    /// the state's pipeline runs right away instead of on the next tick or input change.
-    @discardableResult
-    public func stateMachineOverrideCurrentState(_ state: String, immediate: Bool = false) -> Bool {
-        guard let smPtr = stateMachinePtr else { return false }
-        return state.withCString { dotlottie_state_machine_override_current_state(smPtr, $0, immediate) == Success }
+        return stringFromBufferAPI({ dotlottie_state_machine_get_status(smPtr, $0, $1, $2) }) ?? ""
     }
 
     /// Puts an input back to the initial value from the state machine definition.
@@ -1321,8 +1363,8 @@ public class DotLottiePlayer {
         guard dotlottie_state_machine_get_inputs_count(smPtr, &count) == Success else { return [:] }
         var inputs: [String: String] = [:]
         for index in 0..<count {
-            if let name = stringFromBufferAPI({ dotlottie_state_machine_get_input_name(smPtr, index, $0, $1) }),
-               let type = stringFromBufferAPI({ dotlottie_state_machine_get_input_type(smPtr, index, $0, $1) }) {
+            if let name = stringFromBufferAPI({ dotlottie_state_machine_get_input_name(smPtr, index, $0, $1, $2) }),
+               let type = stringFromBufferAPI({ dotlottie_state_machine_get_input_type(smPtr, index, $0, $1, $2) }) {
                 inputs[name] = type
             }
         }
@@ -1340,7 +1382,7 @@ public class DotLottiePlayer {
     public func getStateMachine(stateMachineId: String) -> String {
         guard let ptr = playerPtr else { return "" }
         return stateMachineId.withCString { idPtr in
-            stringFromBufferAPI({ dotlottie_get_state_machine(ptr, idPtr, $0, $1) }) ?? ""
+            stringFromBufferAPI({ dotlottie_get_state_machine(ptr, idPtr, $0, $1, $2) }) ?? ""
         }
     }
 

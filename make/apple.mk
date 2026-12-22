@@ -5,6 +5,13 @@
 # The submodule root is deps/dotlottie-rs; the Cargo workspace lives one level deeper
 DOTLOTTIE_RS := deps/dotlottie-rs/dotlottie-rs
 
+# Release profile for the engine build.
+export CARGO_PROFILE_RELEASE_OPT_LEVEL ?= 2
+export CARGO_PROFILE_RELEASE_LTO ?= fat
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS ?= 1
+export CARGO_PROFILE_RELEASE_PANIC ?= abort
+export CARGO_PROFILE_RELEASE_STRIP ?= symbols
+
 XCODE_PATH ?= $(shell xcode-select -p 2>/dev/null || echo "/Applications/Xcode.app/Contents/Developer")
 MIN_IOS_VERSION ?= 13.0
 MIN_MACOS_VERSION ?= 11.0
@@ -13,8 +20,9 @@ MIN_VISIONOS_VERSION ?= 1.0
 MIN_MACCATALYST_VERSION ?= 13.1
 MIN_WATCHOS_VERSION ?= 7.0
 
-# Base features shared by all Apple platforms
-APPLE_BASE_FEATURES ?= tvg-webp,tvg-png,tvg-jpg,tvg-ttf,tvg-otf,tvg-lottie-expressions,tvg-threads
+# Base features shared by all Apple platforms.
+# tvg-simd builds ThorVG's NEON raster kernels into the ARM slices; it does nothing on x86_64.
+APPLE_BASE_FEATURES ?= tvg-webp,tvg-png,tvg-jpg,tvg-ttf,tvg-otf,tvg-lottie-expressions,tvg-threads,tvg-simd
 # Default features without audio
 APPLE_DEFAULT_FEATURES_NO_AUDIO = tvg,tvg-cpu,c_api,dotlottie,state-machines,theming
 
