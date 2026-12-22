@@ -234,6 +234,20 @@ try? AVAudioSession.sharedInstance().setActive(true)
 
 MP3, WAV, FLAC, OGG and M4A are supported. Audio is not built for tvOS, visionOS, watchOS or Mac Catalyst.
 
+## Multi-threaded rendering
+
+The software renderer can spread its work over worker threads. The rendering engine is shared by every animation in the process, so set the count once, before creating the first animation:
+
+```swift
+DotLottiePlayer.setThreads(4)
+```
+
+`0`, the default, renders on the calling thread. The call returns `false` if animations already exist and run on a different count. The `threads:` argument of the `DotLottieAnimation` initialisers makes the same request on your behalf, and is ignored once the engine is running on another count.
+
+## Load errors
+
+When an animation fails to load, `errorMessage()` says why: the data could not be parsed, it is not a readable .lottie archive, or the archive has no animation with the requested id. The underlying value is a `DotLottieError`.
+
 ## WebGPU renderer (experimental)
 
 In addition to the default software renderer, dotLottie iOS has a GPU-accelerated renderer backed by WebGPU (Metal). Pixels are written directly to a `CAMetalLayer` — the CPU pixel buffer and `CGImage` conversion used by the software path are bypassed entirely. This can be a significant win for large or heavy animations.
@@ -364,7 +378,6 @@ struct AnimationView: View {
 | `stateMachineStatus()` | Returns the state machine status (`"Running"`, `"Tweening"` or `"Stopped"`). |
 | `stateMachineSetSeed(_ seed: UInt64)` | Seeds the state machine's random number generator. |
 | `stateMachineResetInput(key: String)` | Puts an input back to its initial value. |
-| `stateMachineOverrideCurrentState(_ state: String, immediate: Bool)` | Forces the state machine into a state, skipping transitions and guards. |
 
 To load assets the player cannot resolve itself, such as images referenced by a remote URL, set `assetResolver` on `AnimationConfig`. It receives the asset's `src` and returns its `Data`, or `nil` to skip it. It runs synchronously while the animation loads or renders, so return bytes you already have.
 

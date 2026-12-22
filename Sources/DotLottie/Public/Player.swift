@@ -27,10 +27,9 @@ class Player: ObservableObject {
     
     init(config: Config, threads : Int? = nil) {
         if let threads = threads {
-            self.dotLottiePlayer = DotLottiePlayer.withThreads(config: config, threads: UInt32(threads))
-        } else {
-            self.dotLottiePlayer = DotLottiePlayer(config: config)
+            DotLottiePlayer.requestThreads(UInt32(max(0, threads)))
         }
+        self.dotLottiePlayer = DotLottiePlayer(config: config)
     }
     
     public func loadAnimationData(animationData: String, width: Int, height: Int) throws {
@@ -42,7 +41,7 @@ class Player: ObservableObject {
         try allocateRenderBuffer()
 
         if (!dotLottiePlayer.loadAnimationData(animationData: animationData)) {
-            throw AnimationLoadErrors.loadAnimationDataError
+            throw dotLottiePlayer.lastLoadError ?? DotLottieError.unknown
         }
     }
 
@@ -55,7 +54,7 @@ class Player: ObservableObject {
         try allocateRenderBuffer()
 
         if (!dotLottiePlayer.loadDotlottieData(fileData: data)) {
-            throw AnimationLoadErrors.loadAnimationDataError
+            throw dotLottiePlayer.lastLoadError ?? DotLottieError.unknown
         }
     }
 
@@ -68,7 +67,7 @@ class Player: ObservableObject {
         try allocateRenderBuffer()
 
         if (!dotLottiePlayer.loadAnimationPath(animationPath: animationPath)) {
-            throw AnimationLoadErrors.loadFromPathError
+            throw dotLottiePlayer.lastLoadError ?? DotLottieError.unknown
         }
     }
     
@@ -85,7 +84,7 @@ class Player: ObservableObject {
         try allocateRenderBuffer()
 
         if (!dotLottiePlayer.loadAnimation(animationId: animationId)) {
-            throw AnimationLoadErrors.loadFromPathError
+            throw dotLottiePlayer.lastLoadError ?? DotLottieError.unknown
         }
     }
     
@@ -489,11 +488,6 @@ class Player: ObservableObject {
 
     public func stateMachineStatus() -> String {
         dotLottiePlayer.stateMachineStatus()
-    }
-
-    @discardableResult
-    public func stateMachineOverrideCurrentState(_ state: String, immediate: Bool = false) -> Bool {
-        dotLottiePlayer.stateMachineOverrideCurrentState(state, immediate: immediate)
     }
 
     @discardableResult
