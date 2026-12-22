@@ -29,6 +29,16 @@ Via the Swift Package Manager
 
 To install via Swift Package Manager, in the package finder in Xcode, search for LottieFiles/dotlottie-ios or use the full Github path: https://github.com/LottieFiles/dotlottie-ios
 
+Via CocoaPods
+
+CocoaPods trunk no longer accepts new versions, so `0.18.0` is the last release published there. For later releases, point the pod at this repository and a release tag in your Podfile:
+
+```ruby
+pod 'LottieFiles-dotLottie-iOS', :git => 'https://github.com/LottieFiles/dotlottie-ios.git', :tag => 'v0.19.0'
+```
+
+The pod supports iOS 13.0+ and macOS 11.0+.
+
 2. Import DotLottie
 
 ```swift
