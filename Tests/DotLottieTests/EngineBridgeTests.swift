@@ -3,7 +3,6 @@ import XCTest
 
 @testable import DotLottie
 
-/// Counts the events the bridge delivers.
 private final class EventRecorder: Observer, StateMachineObserver {
     var loads = 0
     var frames = 0
@@ -123,7 +122,6 @@ final class EngineBridgeTests: XCTestCase {
         player.subscribe(observer: observer)
         player.stateMachineSubscribe(observer: observer)
 
-        // Started right after the load, before the load event was delivered.
         XCTAssertTrue(player.loadAnimationData(animationData: Fixtures.minimalLottieJSON))
         XCTAssertTrue(player.stateMachineLoadData(stateMachine: Fixtures.minimalStateMachineJSON))
         XCTAssertTrue(player.stateMachineStart())

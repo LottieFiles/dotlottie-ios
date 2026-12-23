@@ -1436,8 +1436,7 @@ public class DotLottiePlayer {
     private func pollEvents() {
         guard let ptr = playerPtr else { return }
 
-        // The player keeps sending its events while a state machine drives it. Its queue is short,
-        // so left alone it also loses the load event of a file that starts one right away.
+        // Also during a state machine: the engine's queue is short and would drop the load event.
         var event = dotlottieDotLottiePlayerEvent()
         while dotlottie_poll_event(ptr, &event) == 1 {
             handlePlayerEvent(event)
