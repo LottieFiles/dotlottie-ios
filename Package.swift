@@ -24,23 +24,23 @@ let package = Package(
         // Targets can depend on other targets in this package, and on products in packages this package depends on.
         .target(
             name: "DotLottie",
-            dependencies: [
-                "DotLottiePlayer",
-                // WebGPU renderer (requires a `make apple WEBGPU=1` build)
-                // .target(name: "WgpuNative", condition: .when(platforms: [.iOS, .macOS])),
-            ],
-            path: "Sources/DotLottie/"),
+            dependencies: ["DotLottiePlayer"],
+            path: "Sources/DotLottie/"
+            // WebGPU renderer (requires a `make apple WEBGPU=1` build)
+            // , swiftSettings: [.define("DOTLOTTIE_WEBGPU")]
+        ),
         .testTarget(
             name: "DotLottieTests",
             dependencies: ["DotLottie"],
-            resources: [.process("Fixtures")]),
+            resources: [.process("Fixtures")]
+            // , swiftSettings: [.define("DOTLOTTIE_WEBGPU")]
+        ),
         .binaryTarget(
             name: "DotLottiePlayer",
             path: "./Sources/DotLottieCore/DotLottiePlayer.xcframework"
                 // Use custom build
                 //            path: "./Sources/DotLottieCore/Custom/DotLottiePlayer.xcframework"
         ),
-        // .binaryTarget(name: "WgpuNative", path: "./Sources/DotLottieCore/WgpuNative.xcframework"),
         // Custom Framework Builder Plugin
         .plugin(
             name: "BuildCustomFramework",

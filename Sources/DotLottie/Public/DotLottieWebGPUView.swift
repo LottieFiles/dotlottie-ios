@@ -1,4 +1,4 @@
-#if canImport(WgpuNative) && ((os(iOS) && !targetEnvironment(macCatalyst)) || os(macOS))
+#if DOTLOTTIE_WEBGPU && ((os(iOS) && !targetEnvironment(macCatalyst)) || os(macOS))
 
 #if os(iOS)
 import UIKit
@@ -16,6 +16,7 @@ public typealias PlatformBase = NSView
 ///
 /// Pixels are written directly to a Metal surface — the CPU pixel buffer and
 /// CGImage conversion used by the software-rendering path are bypassed entirely.
+/// All views share one GPU device, which the player makes and replaces if it is lost.
 ///
 /// Basic usage:
 /// ```swift
@@ -33,18 +34,16 @@ public class DotLottieWebGPUView: PlatformBase {
     /// software-rendering path (`DotLottieAnimation.loadDotLottie`).
     private let config: Config
 
-    /// The WebGPU context (instance/adapter/device/queue/surface) bound to the layer.
-    private var wgpuContext: WgpuContext?
-
-    /// The physical drawable size that was last passed to `setWebGPUTarget`.
+    /// The size in pixels that the player draws at, and zero until it has the layer.
     private var configuredSize: CGSize = .zero
+
+    private var isOnLayer: Bool { configuredSize != .zero }
 
     /// Timestamp of the previous tick (seconds), used to compute dt.
     private var lastTickTime: CFTimeInterval = 0
 
-    /// Animation load deferred until the WebGPU canvas exists.
-    /// ThorVG requires set_wg_target to be called before loading animation data
-    /// so the canvas exists when the animation paint is added.
+    /// Animation load deferred until the player has the layer, which it needs before
+    /// animation data is loaded.
     private var pendingLoad: (() -> Bool)?
 
     // MARK: - Platform-specific display link
@@ -103,20 +102,13 @@ public class DotLottieWebGPUView: PlatformBase {
     override public class var layerClass: AnyClass { CAMetalLayer.self }
 
     private func setupMetalLayer() {
-        let ml = metalLayer
-        ml.pixelFormat = .bgra8Unorm
-        ml.framebufferOnly = false
-        ml.isOpaque = false
+        metalLayer.isOpaque = false
     }
 #elseif os(macOS)
     private func setupMetalLayer() {
         wantsLayer = true
         let ml = CAMetalLayer()
-        ml.pixelFormat = .bgra8Unorm
-        ml.framebufferOnly = false
         ml.isOpaque = false
-        // ThorVG's wg renderer always requests WGPUPresentMode_Immediate on Apple targets.
-        ml.displaySyncEnabled = false
         layer = ml
     }
 #endif
@@ -135,47 +127,21 @@ public class DotLottieWebGPUView: PlatformBase {
     }
 #endif
 
-    // Called on resize
+    /// Hands the layer to the player, and again at each new size.
     private func reconfigureWebGPUIfNeeded() {
         let scale = displayScale
-        let physical = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-        guard physical.width > 0, physical.height > 0 else { return }
+        let size = CGSize(
+            width: (bounds.width * scale).rounded(.down),
+            height: (bounds.height * scale).rounded(.down)
+        )
+        guard size.width > 0, size.height > 0, size != configuredSize else { return }
 
-        let w = UInt32(physical.width)
-        let h = UInt32(physical.height)
-
-        if wgpuContext == nil {
-            // First layout: create the wgpu context from the CAMetalLayer.
-            // MUST be on the main thread (Metal requirement).
-            guard let ctx = WgpuContext(metalLayer: metalLayer) else {
-                print("[DotLottieWebGPUView] Failed to create WebGPU context")
-                return
-            }
-            wgpuContext = ctx
-            metalLayer.drawableSize = physical
-            configuredSize = physical
-        } else if physical != configuredSize {
-            // Resize: drain in-flight GPU work before ThorVG releases its render
-            // targets and reconfigures the surface, otherwise a Staging buffer can
-            // be freed while a pending Signal command buffer still references it
-            // (Metal: notifyExternalReferencesNonZeroOnDealloc).
-            wgpuContext?.waitUntilIdle()
-            metalLayer.drawableSize = physical
-            configuredSize = physical
-        } else {
+        guard bridge.setWebGPUTarget(layer: metalLayer, width: UInt32(size.width), height: UInt32(size.height)) else {
+            print("[DotLottieWebGPUView] No GPU can draw on this view")
             return
         }
+        configuredSize = size
 
-        guard let ctx = wgpuContext else { return }
-        _ = bridge.setWebGPUTarget(
-            device: ctx.devicePtr,
-            instance: ctx.instancePtr,
-            target: ctx.surfacePtr,
-            width: w,
-            height: h
-        )
-
-        // Run any animation load that was deferred waiting for the canvas.
         if let load = pendingLoad {
             pendingLoad = nil
             _ = load()
@@ -216,22 +182,14 @@ public class DotLottieWebGPUView: PlatformBase {
 #endif
 
     private func performTick() {
-        guard wgpuContext != nil else { return }
+        guard isOnLayer else { return }
         let now = CACurrentMediaTime()
         let dt = lastTickTime == 0 ? 0.0 : Float((now - lastTickTime) * 1000.0)
         lastTickTime = now
 
-        // Wrap render+present in an explicit autorelease pool so that wgpu-native's
-        // "(wgpu internal) Signal" MTLCommandBuffers — created by every wgpuQueueSubmit
-        // for GPU completion tracking — are released before the next frame's submit
-        // tries to recycle their associated Staging buffers.  Without this, Metal
-        // Debug fires -[MTLDebugDevice notifyExternalReferencesNonZeroOnDealloc:]
-        // because the Signal ObjC object (in the run-loop pool) still holds a Metal
-        // retain on the Staging buffer when wgpu recycles it.
+        // The few drawables of a layer go back to it with this frame, not when the run loop gets to it.
         autoreleasepool {
-            if bridge.tick(dt: dt) {
-                wgpuContext?.present()
-            }
+            _ = bridge.tick(dt: dt)
         }
     }
 
@@ -290,16 +248,16 @@ public class DotLottieWebGPUView: PlatformBase {
     ///
     /// Unlike the software renderer (which loads at a fixed pixel size and maps to
     /// that), the WebGPU path renders straight into the surface, whose size is the
-    /// physical drawable size we set via `setWebGPUTarget` (`bounds × displayScale`,
+    /// size in pixels we set via `setWebGPUTarget` (`bounds × displayScale`,
     /// stored in `configuredSize`). So we map view points to that surface space.
     /// On macOS the Y axis is flipped (AppKit origin is bottom-left, surface is
     /// top-left), matching the software path.
     private func mapCoordinatesToAnimation(_ point: CGPoint) -> CGPoint {
         guard bounds.width > 0, bounds.height > 0 else { return point }
 
-        let target = configuredSize == .zero
-            ? CGSize(width: bounds.width * displayScale, height: bounds.height * displayScale)
-            : configuredSize
+        let target = isOnLayer
+            ? configuredSize
+            : CGSize(width: bounds.width * displayScale, height: bounds.height * displayScale)
         let scaleX = target.width / bounds.width
         let scaleY = target.height / bounds.height
 
@@ -319,13 +277,12 @@ public class DotLottieWebGPUView: PlatformBase {
     public var player: DotLottiePlayer { bridge }
 
     /// Load a .json or .lottie file from the given bundle.
-    /// If the WebGPU canvas is not yet ready (no layout pass), loading is deferred
-    /// until the canvas exists. The WebGPU canvas must exist before animation data
-    /// is added (ThorVG requirement: set_wg_target before load).
+    /// Before the first layout pass there is nothing to draw on yet, and loading is
+    /// deferred until there is.
     @discardableResult
     public func loadAnimation(fileName: String, bundle: Bundle = .main) -> Bool {
         reconfigureWebGPUIfNeeded()
-        if wgpuContext != nil {
+        if isOnLayer {
             return loadAnimationImmediate(fileName: fileName, bundle: bundle)
         }
         pendingLoad = { [weak self] in
@@ -337,7 +294,7 @@ public class DotLottieWebGPUView: PlatformBase {
     /// Load a .json or .lottie animation from a remote URL.
     ///
     /// The file is fetched asynchronously; once downloaded it is handed to the
-    /// existing load path (which defers until the WebGPU canvas is ready). A body
+    /// existing load path (which defers until there is a layer to draw on). A body
     /// that is a ZIP archive, or one fetched from a `.lottie` path, is loaded as
     /// dotLottie data; otherwise the body is treated as Lottie JSON.
     ///
@@ -382,7 +339,7 @@ public class DotLottieWebGPUView: PlatformBase {
     @discardableResult
     public func loadAnimationData(_ animationData: String) -> Bool {
         reconfigureWebGPUIfNeeded()
-        if wgpuContext != nil {
+        if isOnLayer {
             return loadAnimationDataImmediate(animationData)
         }
         pendingLoad = { [weak self] in
@@ -398,7 +355,7 @@ public class DotLottieWebGPUView: PlatformBase {
     @discardableResult
     public func loadDotlottie(data: Data) -> Bool {
         reconfigureWebGPUIfNeeded()
-        if wgpuContext != nil {
+        if isOnLayer {
             return loadDotlottieImmediate(data)
         }
         pendingLoad = { [weak self, data] in
@@ -413,7 +370,7 @@ public class DotLottieWebGPUView: PlatformBase {
 
     /// Common post-load work: auto-start a state machine named in the config, then
     /// draw the first frame so something is visible even when `autoplay` is false
-    /// (the display link only presents while the animation is advancing).
+    /// (the display link only draws what changed).
     @discardableResult
     private func finishLoad(_ ok: Bool) -> Bool {
         guard ok else { return false }
@@ -425,14 +382,12 @@ public class DotLottieWebGPUView: PlatformBase {
         return true
     }
 
-    /// Render the current frame once and present it. Used to show the initial
-    /// frame after load when the animation is not playing.
+    /// Render the current frame once. Used to show the initial frame after load when
+    /// the animation is not playing.
     private func renderCurrentFrame() {
-        guard wgpuContext != nil else { return }
+        guard isOnLayer else { return }
         autoreleasepool {
-            if bridge.render() {
-                wgpuContext?.present()
-            }
+            _ = bridge.render()
         }
     }
 
@@ -477,21 +432,8 @@ public class DotLottieWebGPUView: PlatformBase {
 
     deinit {
         stopDisplayLink()
-        if let ctx = wgpuContext {
-            // Drain in-flight GPU work before releasing anything, so no pending
-            // Signal command buffer outlives the Staging buffers it references.
-            ctx.waitUntilIdle()
-
-            // Tell ThorVG to release its GPU resources first. ThorVG stores the
-            // wgpu device/surface as raw unowned pointers, so its destructor would
-            // use them after we've freed them. Passing nil triggers WgRenderer::release()
-            // which zeroes out mContext.queue — ThorVG's destructor then exits early.
-            _ = bridge.setWebGPUTarget(device: nil, instance: nil, target: nil, width: 0, height: 0)
-
-            // Releasing the context (WgpuContext.deinit) drains the GPU queue and
-            // releases the device and its internal staging buffers.
-            wgpuContext = nil
-        }
+        // The app may hold on to `player` for longer than the layer lives.
+        _ = bridge.setWebGPUTarget(layer: nil, width: 0, height: 0)
     }
 }
 

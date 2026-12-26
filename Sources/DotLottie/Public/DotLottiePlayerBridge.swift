@@ -850,17 +850,17 @@ public class DotLottiePlayer {
         return dotlottie_set_gl_target(ptr, display, surface, context, id, width, height) == Success
     }
 
-    public func setWebGPUTarget(
-        device: UnsafeMutableRawPointer?,
-        instance: UnsafeMutableRawPointer?,
-        target: UnsafeMutableRawPointer?,
-        width: UInt32,
-        height: UInt32,
-        targetType: dotlottieDotLottieWgpuTargetType = Surface
-    ) -> Bool {
+#if DOTLOTTIE_WEBGPU && ((os(iOS) && !targetEnvironment(macCatalyst)) || os(macOS))
+    /// Draws on a layer with WebGPU from now on, at this size in pixels. Set it before an animation
+    /// is loaded, and again when the size changes.
+    ///
+    /// `nil` lets go of the last layer: call this before that one goes away.
+    public func setWebGPUTarget(layer: CAMetalLayer?, width: UInt32, height: UInt32) -> Bool {
         guard let ptr = playerPtr else { return false }
-        return dotlottie_set_wg_target(ptr, device, instance, target, width, height, targetType) == Success
+        let window = layer.map { Unmanaged.passUnretained($0).toOpaque() }
+        return dotlottie_set_wg_target(ptr, dotlottieDotLottieWindowKind_MetalLayer, window, nil, width, height) == Success
     }
+#endif
 
 
     // MARK: - Manifest

@@ -155,17 +155,6 @@ cp -R "$BUILT_FRAMEWORK" "$OUTPUT_DIR/"
 
 echo -e "   ${GREEN}✓${NC} Framework copied to: $OUTPUT_DIR/DotLottiePlayer.xcframework"
 
-# WebGPU builds also produce WgpuNative.xcframework (the wgpu-native shared
-# library DotLottiePlayer dynamically links against on macOS/iOS/iOS
-# Simulator). Without it, a "webgpu" custom build crashes at launch with a
-# missing-library error, since the .xcframework alone doesn't carry it.
-BUILT_WGPU_FRAMEWORK="$REPO_ROOT/build/apple/WgpuNative.xcframework"
-rm -rf "$OUTPUT_DIR/WgpuNative.xcframework"
-if [ "$WEBGPU" = 1 ] && [ -d "$BUILT_WGPU_FRAMEWORK" ]; then
-    cp -R "$BUILT_WGPU_FRAMEWORK" "$OUTPUT_DIR/"
-    echo -e "   ${GREEN}✓${NC} Framework copied to: $OUTPUT_DIR/WgpuNative.xcframework"
-fi
-
 # Validate framework structure
 echo ""
 echo "🔍 Validating framework structure..."
@@ -200,9 +189,7 @@ if [ "$VALIDATION_PASSED" = true ]; then
     echo "  2. Or if using as a local dependency, reference the custom build directory."
     echo ""
     if [ "$WEBGPU" = 1 ]; then
-        echo "  3. Enable the two commented-out WgpuNative lines in Package.swift and point"
-        echo "     the binary target at:"
-        echo "     path: \"./Sources/DotLottieCore/Custom/WgpuNative.xcframework\""
+        echo "  3. Enable the commented-out DOTLOTTIE_WEBGPU lines in Package.swift"
         echo ""
     fi
     echo "Framework location:"

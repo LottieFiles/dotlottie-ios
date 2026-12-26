@@ -8,7 +8,7 @@ make apple-setup   # one-time: Rust targets, nightly rust-src, pre-warm the Carg
 make apple         # builds + installs into Sources/DotLottieCore/ and Sources/DotLottie/Public/
 ```
 
-The default build is software-only. `make apple WEBGPU=1` also builds the WebGPU renderer (`tvg-wg`, Metal-backed, macOS/iOS only) and installs `Sources/DotLottieCore/WgpuNative.xcframework`, the wgpu-native shared library `DotLottiePlayer` then links against. `WgpuNative` adds about 6.6 MB to an iOS app, so it is not part of the published package: to use a WebGPU build, enable the two commented-out `WgpuNative` lines in `Package.swift` (and add the xcframework to `vendored_frameworks` for CocoaPods). The `DotLottieWebGPUView` / `DotLottieWebGPUPlayerView` sources compile only when `WgpuNative` is importable.
+The default build is software-only. `make apple WEBGPU=1` adds the WebGPU renderer, and shaders for scripts, on iOS and macOS (`script-gpu`, drawn with Metal). It is part of the same `DotLottiePlayer.xcframework`, with nothing else to link or ship. As it makes an iOS app more than 2.5 MB larger, it is not in the published package. To use such a build, enable the commented-out `DOTLOTTIE_WEBGPU` line of the `DotLottie` target in `Package.swift`: the `DotLottieWebGPUView` / `DotLottieWebGPUPlayerView` sources compile only with it. The tests and the example app have code for these views too, and Swift passes the condition on to neither: enable it for the test target in the same file, and add it to `SWIFT_ACTIVE_COMPILATION_CONDITIONS` of the example app.
 
 Run `./cocoapods-release.sh` afterward to refresh the CocoaPods-facing copy in `Sources/DotLottieCore/cocoapods/`.
 
@@ -40,7 +40,7 @@ swift package plugin --allow-writing-to-package-directory build-custom-framework
 # Change path to: "./Sources/DotLottieCore/Custom/DotLottiePlayer.xcframework"
 ```
 
-To include the WebGPU renderer, set `"webgpu": true` in `Configuration/BuildConfig.json`. `WgpuNative.xcframework` is then built and copied into `Sources/DotLottieCore/Custom/` alongside `DotLottiePlayer.xcframework`; both must ship together, and the two commented-out `WgpuNative` lines in `Package.swift` must be enabled.
+To include the WebGPU renderer, set `"webgpu": true` in `Configuration/BuildConfig.json`, and enable the commented-out `DOTLOTTIE_WEBGPU` lines in `Package.swift`.
 
 ### Prerequisites
 

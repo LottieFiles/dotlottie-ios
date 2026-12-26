@@ -50,7 +50,7 @@ final class MemoryManagementTests: XCTestCase {
     }
 #endif
 
-#if os(iOS) && canImport(WgpuNative)
+#if os(iOS) && DOTLOTTIE_WEBGPU
     /// Regression guard for the CADisplayLink retain-cycle fix (`DisplayLinkProxy`).
     /// `init` calls `startDisplayLink()`; with a strong `target: self` the run loop
     /// retains the link which retains the view, so the view can never deallocate.

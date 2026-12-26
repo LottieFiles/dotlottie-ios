@@ -262,7 +262,9 @@ When an animation fails to load, `errorMessage()` says why: the data could not b
 
 In addition to the default software renderer, dotLottie iOS has a GPU-accelerated renderer backed by WebGPU (Metal). Pixels are written directly to a `CAMetalLayer` — the CPU pixel buffer and `CGImage` conversion used by the software path are bypassed entirely. This can be a significant win for large or heavy animations.
 
-The WebGPU renderer is not included in the published package, because the wgpu-native library it needs adds about 6.6 MB to an iOS app. To use it, build the framework yourself with WebGPU enabled; see [Custom Builds](BUILD_SYSTEM.md#custom-builds). The views below are only available in such a build.
+The WebGPU renderer is not included in the published package, because it adds more than 2.5 MB to an iOS app. To use it, build the framework yourself with WebGPU enabled; see [Custom Builds](BUILD_SYSTEM.md#custom-builds). The views below are only available in such a build.
+
+A view hands its `CAMetalLayer` to the player, which finds the GPU itself. All views share one device, and if the system takes that away the player goes on with another.
 
 ### SwiftUI - DotLottieWebGPUPlayerView
 
@@ -326,7 +328,6 @@ struct AnimationView: View {
 ### Limitations
 
 - **Platform support:** iOS (excluding Mac Catalyst) and macOS only. On all other platforms (Mac Catalyst, tvOS, watchOS, visionOS) use the software-rendering views above.
-- **No background color customisation yet:** the WebGPU surface is rendered opaque, so transparent backgrounds and `Config.backgroundColor` are not currently honoured by this renderer. Use the software renderer if you need a transparent or custom background.
 
 ## API
 

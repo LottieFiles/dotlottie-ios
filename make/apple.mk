@@ -35,25 +35,21 @@ APPLE_DEFAULT_FEATURES = $(APPLE_DEFAULT_FEATURES_NO_AUDIO),$(APPLE_AUDIO_FEATUR
 # Active feature set — defaults to base (software-only)
 APPLE_FEATURES ?= $(APPLE_BASE_FEATURES)
 
-# WebGPU variant: adds tvg-wg (Metal/WebGPU path) alongside tvg-cpu, so both the
-# software and WebGPU renderers are available at runtime.
-APPLE_WEBGPU_DEFAULT_FEATURES = tvg,tvg-cpu,tvg-wg,c_api,dotlottie,state-machines,theming,$(APPLE_AUDIO_FEATURES)
+# WebGPU variant: adds the WebGPU renderer (on Metal) and scripts with shaders alongside
+# tvg-cpu, so both the software and WebGPU renderers are available at runtime.
+APPLE_WEBGPU_DEFAULT_FEATURES = tvg,tvg-cpu,script-gpu,c_api,dotlottie,state-machines,theming,$(APPLE_AUDIO_FEATURES)
 
 ifdef FEATURES
 	APPLE_FEATURES = $(FEATURES)
 endif
 
-# WebGPU is off by default: the standard `apple` build is software-only and
-# ships no WgpuNative.xcframework. `make apple WEBGPU=1` adds tvg-wg on
-# macOS/iOS and packages WgpuNative.xcframework next to DotLottiePlayer; the
-# Swift WebGPU views compile in once Package.swift depends on WgpuNative.
+# WebGPU is off by default: the standard `apple` build is software-only. `make apple WEBGPU=1`
+# adds it on macOS/iOS; the Swift WebGPU views compile in once Package.swift defines
+# DOTLOTTIE_WEBGPU.
 WEBGPU ?= 0
 
-# Mac Catalyst, tvOS, visionOS, and watchOS don't support wgpu-native — always
-# software-only regardless of WEBGPU. wgpu-native ships no macabi artifact at
-# all (see dotlottie-rs/build.rs's `artifact_name()`/`links_dynamically()`),
-# so enabling tvg-wg there is a hard build failure, not just a missed
-# optimization — these overrides are load-bearing, not cosmetic.
+# The Swift WebGPU views are for macOS and iOS: Mac Catalyst, tvOS, visionOS, and watchOS are
+# always software-only, regardless of WEBGPU.
 apple-maccatalyst-arm64 apple-maccatalyst-x86_64: APPLE_DEFAULT_FEATURES = $(APPLE_DEFAULT_FEATURES_NO_AUDIO)
 apple-tvos-arm64 apple-tvos-sim-arm64: APPLE_DEFAULT_FEATURES = $(APPLE_DEFAULT_FEATURES_NO_AUDIO)
 apple-visionos-arm64 apple-visionos-sim-arm64: APPLE_DEFAULT_FEATURES = $(APPLE_DEFAULT_FEATURES_NO_AUDIO)
@@ -133,12 +129,6 @@ VISIONOS_SIMULATOR_SDK = $(XCODE_PATH)/Platforms/XRSimulator.platform/Developer/
 WATCHOS_SDK = $(XCODE_PATH)/Platforms/WatchOS.platform/Developer/SDKs/WatchOS.sdk
 WATCHOS_SIMULATOR_SDK = $(XCODE_PATH)/Platforms/WatchSimulator.platform/Developer/SDKs/WatchSimulator.sdk
 
-# Installed SDK versions, used as the `sdk` field when re-stamping the wgpu
-# dylibs' Mach-O build-version load command (see restamp_build_version).
-IOS_SDK_VERSION := $(shell xcrun --sdk iphoneos --show-sdk-version 2>/dev/null)
-IOS_SIM_SDK_VERSION := $(shell xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null)
-MACOS_SDK_VERSION := $(shell xcrun --sdk macosx --show-sdk-version 2>/dev/null)
-
 # Apple target mapping
 APPLE_TARGET_macos_arm64 = aarch64-apple-darwin
 APPLE_TARGET_macos_x86_64 = x86_64-apple-darwin
@@ -172,136 +162,6 @@ TVOS_SIMULATOR_FRAMEWORK_DIR := $(FRAMEWORK_BUILD_DIR)/tvos-simulator
 WATCHOS_FRAMEWORK_DIR := $(FRAMEWORK_BUILD_DIR)/watchos
 WATCHOS_SIMULATOR_FRAMEWORK_DIR := $(FRAMEWORK_BUILD_DIR)/watchos-simulator
 
-# --- WebGPU shared library (wgpu-native) packaging ---------------------------
-# WGPU_NATIVE_VERSION MUST match WGPU_NATIVE_VERSION in
-# deps/dotlottie-rs/dotlottie-rs/build.rs — that's what cargo's build.rs uses
-# to pick the cache dir / download URL when linking tvg-wg; if these drift,
-# apple-wgpu-package will stage the wrong (or a missing) artifact.
-WGPU_NATIVE_VERSION ?= v29.0.1.1
-CARGO_HOME_DIR := $(if $(CARGO_HOME),$(CARGO_HOME),$(HOME)/.cargo)
-WGPU_CACHE_DIR := $(CARGO_HOME_DIR)/wgpu-native-cache/$(WGPU_NATIVE_VERSION)
-WGPU_DYLIB := libwgpu_native.dylib
-WGPU_NATIVE_MODULE ?= WgpuNative
-WGPU_NATIVE_FRAMEWORK := $(WGPU_NATIVE_MODULE).framework
-WGPU_INSTALL_NAME := @rpath/$(WGPU_NATIVE_FRAMEWORK)/$(WGPU_NATIVE_MODULE)
-WGPU_NATIVE_XCFRAMEWORK := $(WGPU_NATIVE_MODULE).xcframework
-WGPU_FRAMEWORK_VERSION = $(shell echo $(WGPU_NATIVE_VERSION) | sed 's/^v//' | cut -d. -f1-3)
-WGPU_STAGE_DIR := $(APPLE_BUILD_DIR)/wgpu
-# Cache artifact per slice — mirrors artifact_name() in dotlottie-rs/build.rs.
-WGPU_ARTIFACT_macos_arm64 := wgpu-macos-aarch64-release
-WGPU_ARTIFACT_macos_x86_64 := wgpu-macos-x86_64-release
-WGPU_ARTIFACT_ios_arm64 := wgpu-ios-aarch64-release
-WGPU_ARTIFACT_ios_sim_arm64 := wgpu-ios-aarch64-simulator-release
-WGPU_ARTIFACT_ios_x86_64 := wgpu-ios-x86_64-simulator-release
-
-# GitHub Releases URL cargo's build.rs downloads wgpu-native artifacts from —
-# kept identical here so apple-wgpu-fetch populates the exact same cache dir
-# build.rs itself would (see ensure_wgpu_artifact below).
-WGPU_RELEASE_URL := https://github.com/gfx-rs/wgpu-native/releases/download/$(WGPU_NATIVE_VERSION)
-
-# $(1)=cache artifact name  $(2)=destination dylib path
-define stage_wgpu_dylib
-	@mkdir -p $(dir $(2))
-	@cp "$(WGPU_CACHE_DIR)/$(1)/lib/$(WGPU_DYLIB)" "$(2)"
-	@$(INSTALL_NAME_TOOL) -id $(WGPU_INSTALL_NAME) "$(2)"
-endef
-
-# Rewrite a Mach-O's version load command as a modern LC_BUILD_VERSION.
-# The upstream wgpu-native iOS dylibs ship LC_VERSION_MIN_IPHONEOS 10.0 (cargo's
-# historical default deployment target), which sits below Apple's Swift ABI
-# stability threshold (12.2) and gets embedding apps rejected on App Store
-# upload with ITMS-90426 ("Invalid Swift Support"). Apple reads the binary's
-# load commands, not the framework Info.plist, so wrapping alone doesn't clear
-# it. -replace drops any existing LC_VERSION_MIN_*/LC_BUILD_VERSION and writes a
-# single LC_BUILD_VERSION. vtool operates across all slices of a fat binary.
-# $(1)=mach-o  $(2)=vtool platform (ios | 7 | macos)  $(3)=minos  $(4)=sdk
-define restamp_build_version
-	@xcrun vtool -set-build-version $(2) $(3) $(4) -replace -output "$(1).stamped" "$(1)"
-	@mv "$(1).stamped" "$(1)"
-endef
-
-# $(1)=source dylib  $(2)=stage dir  $(3)=CFBundleSupportedPlatforms value
-# $(4)=min-version plist key  $(5)=min OS version
-# $(6)=vtool platform (ios | 7 | macos)  $(7)=SDK version
-define make_wgpu_framework
-	@rm -rf $(2)/$(WGPU_NATIVE_FRAMEWORK)
-	@mkdir -p $(2)/$(WGPU_NATIVE_FRAMEWORK)/$(FRAMEWORK_HEADERS)/webgpu $(2)/$(WGPU_NATIVE_FRAMEWORK)/$(FRAMEWORK_MODULES)
-	@cp "$(1)" $(2)/$(WGPU_NATIVE_FRAMEWORK)/$(WGPU_NATIVE_MODULE)
-	$(call restamp_build_version,$(2)/$(WGPU_NATIVE_FRAMEWORK)/$(WGPU_NATIVE_MODULE),$(6),$(5),$(7))
-	@cp $(WGPU_CACHE_DIR)/$(WGPU_ARTIFACT_macos_arm64)/include/webgpu/*.h $(2)/$(WGPU_NATIVE_FRAMEWORK)/$(FRAMEWORK_HEADERS)/webgpu/
-	@printf 'framework module %s {\n  header "webgpu/wgpu.h"\n  export *\n}\n' "$(WGPU_NATIVE_MODULE)" > $(2)/$(WGPU_NATIVE_FRAMEWORK)/$(FRAMEWORK_MODULES)/$(MODULE_MAP)
-	@$(PLISTBUDDY_EXEC) \
-		-c "Add :CFBundleIdentifier string com.dotlottie.$(WGPU_NATIVE_MODULE)" \
-		-c "Add :CFBundleName string $(WGPU_NATIVE_MODULE)" \
-		-c "Add :CFBundleVersion string $(WGPU_FRAMEWORK_VERSION)" \
-		-c "Add :CFBundleShortVersionString string $(WGPU_FRAMEWORK_VERSION)" \
-		-c "Add :CFBundlePackageType string FMWK" \
-		-c "Add :CFBundleExecutable string $(WGPU_NATIVE_MODULE)" \
-		-c "Add :$(4) string $(5)" \
-		-c "Add :CFBundleSupportedPlatforms array" \
-		-c "Add :CFBundleSupportedPlatforms:0 string $(3)" \
-		$(2)/$(WGPU_NATIVE_FRAMEWORK)/$(INFO_PLIST)
-endef
-
-# Convert a flat WgpuNative.framework into the deep (versioned) bundle layout
-# required for macOS frameworks, mirroring the DotLottiePlayer macOS
-# post-processing in apple-package.
-# $(1)=path to the WgpuNative.framework
-define deepify_wgpu_framework
-	@(cd $(1) && \
-		mkdir -p Versions/A/Resources && \
-		mv $(WGPU_NATIVE_MODULE) $(FRAMEWORK_HEADERS) $(FRAMEWORK_MODULES) Versions/A/ && \
-		mv $(INFO_PLIST) Versions/A/Resources/ && \
-		ln -s A Versions/Current && \
-		ln -s Versions/Current/$(WGPU_NATIVE_MODULE) $(WGPU_NATIVE_MODULE) && \
-		ln -s Versions/Current/$(FRAMEWORK_HEADERS) $(FRAMEWORK_HEADERS) && \
-		ln -s Versions/Current/$(FRAMEWORK_MODULES) $(FRAMEWORK_MODULES) && \
-		ln -s Versions/Current/Resources Resources)
-	@$(INSTALL_NAME_TOOL) -id @rpath/$(WGPU_NATIVE_FRAMEWORK)/Versions/A/$(WGPU_NATIVE_MODULE) $(1)/Versions/A/$(WGPU_NATIVE_MODULE)
-endef
-
-# Repoint a DotLottiePlayer binary's wgpu-native dependency to the WgpuNative
-# framework install name and add the rpaths needed to resolve it from the
-# app's Frameworks/ dir.
-# No-op for software builds (binary has no wgpu-native dependency).
-# $(1)=path to the DotLottiePlayer mach-o binary
-define fixup_wgpu_rpath
-	@wgpu_refs=$$(for arch in $$($(LIPO) -archs "$(1)"); do \
-		otool -arch $$arch -L "$(1)"; \
-	done | awk '/libwgpu_native\.dylib/{print $$1}' | sort -u); \
-	if [ -n "$$wgpu_refs" ]; then \
-		for ref in $$wgpu_refs; do \
-			$(INSTALL_NAME_TOOL) -change "$$ref" $(WGPU_INSTALL_NAME) "$(1)"; \
-		done; \
-		for rp in @executable_path/Frameworks @loader_path/.. @loader_path/Frameworks @loader_path/../../..; do \
-			$(INSTALL_NAME_TOOL) -add_rpath "$$rp" "$(1)" 2>/dev/null || true; \
-		done; \
-		echo "  ✓ wgpu-native rpath fixup applied to $(notdir $(1))"; \
-	fi
-endef
-
-# Ensure a wgpu-native release artifact is present in the shared Cargo-home
-# cache, mirroring dotlottie-rs/build.rs's `wgpu_native::ensure_available()`
-# (same cache dir, same artifact names, same GitHub Releases URL). build.rs
-# would download this transparently on a cache miss mid-`cargo build`, but
-# doing it explicitly here means a network hiccup fails fast with a clear
-# message instead of surfacing deep inside one of several platform builds,
-# and lets `apple-setup` pre-warm the cache the same way it pre-warms the
-# Cargo registry.
-# $(1)=cache artifact name
-define ensure_wgpu_artifact
-	@if [ -f "$(WGPU_CACHE_DIR)/$(1)/lib/$(WGPU_DYLIB)" ] && [ -f "$(WGPU_CACHE_DIR)/$(1)/include/webgpu/webgpu.h" ]; then \
-		echo "  ✓ $(1) already cached"; \
-	else \
-		echo "  → fetching $(1)..."; \
-		mkdir -p "$(WGPU_CACHE_DIR)"; \
-		curl -fsSL "$(WGPU_RELEASE_URL)/$(1).zip" -o "$(WGPU_CACHE_DIR)/$(1).zip" && \
-		rm -rf "$(WGPU_CACHE_DIR)/$(1)" && \
-		unzip -q "$(WGPU_CACHE_DIR)/$(1).zip" -d "$(WGPU_CACHE_DIR)/$(1)" && \
-		rm -f "$(WGPU_CACHE_DIR)/$(1).zip"; \
-	fi
-endef
-
 .PHONY: apple apple-build apple-webgpu apple-macos apple-ios apple-maccatalyst apple-visionos apple-tvos apple-watchos \
         apple-macos-arm64 apple-macos-x86_64 apple-ios-arm64 apple-ios-x86_64 apple-ios-sim-arm64 \
         apple-maccatalyst-arm64 apple-maccatalyst-x86_64 \
@@ -309,7 +169,7 @@ endef
         apple-tvos-arm64 apple-tvos-sim-arm64 \
         apple-watchos-arm64 apple-watchos-arm64_32 apple-watchos-armv7k apple-watchos-sim-arm64 \
         apple-setup apple-clean apple-check-xcode apple-package apple-frameworks \
-        apple-fetch apple-wgpu-fetch apple-wgpu-package apple-install
+        apple-fetch apple-install
 
 # Pre-fetch Cargo dependencies (fast no-op if already cached)
 apple-fetch:
@@ -317,17 +177,7 @@ apple-fetch:
 	@cargo fetch --manifest-path $(DOTLOTTIE_RS)/Cargo.toml
 	@echo "✓ Cargo dependencies ready"
 
-# Pre-warm the wgpu-native release cache (fast no-op if already cached)
-apple-wgpu-fetch:
-	@echo "→ Ensuring wgpu-native $(WGPU_NATIVE_VERSION) is cached..."
-	$(call ensure_wgpu_artifact,$(WGPU_ARTIFACT_macos_arm64))
-	$(call ensure_wgpu_artifact,$(WGPU_ARTIFACT_macos_x86_64))
-	$(call ensure_wgpu_artifact,$(WGPU_ARTIFACT_ios_arm64))
-	$(call ensure_wgpu_artifact,$(WGPU_ARTIFACT_ios_sim_arm64))
-	$(call ensure_wgpu_artifact,$(WGPU_ARTIFACT_ios_x86_64))
-	@echo "✓ wgpu-native cache ready"
-
-# Build (but do not install) for all Apple platforms. WebGPU (tvg-wg) is only
+# Build (but do not install) for all Apple platforms. WebGPU is only
 # included with WEBGPU=1 (see the WEBGPU note above). This is the target
 # the custom-build plugin uses (via Scripts/build-framework.sh): it stages the
 # xcframework(s) under $(APPLE_RELEASE_DIR) without touching Sources/, since a
@@ -336,7 +186,7 @@ apple-wgpu-fetch:
 ifneq ($(WEBGPU),0)
 apple-build: APPLE_DEFAULT_FEATURES = $(APPLE_WEBGPU_DEFAULT_FEATURES)
 endif
-apple-build: apple-fetch $(addprefix apple-,macos ios maccatalyst visionos tvos watchos) $(if $(filter 0,$(WEBGPU)),apple-package,apple-wgpu-package)
+apple-build: apple-fetch $(addprefix apple-,macos ios maccatalyst visionos tvos watchos) apple-package
 	@echo "✓ Apple build complete (staged under $(APPLE_RELEASE_DIR)/, not yet installed)"
 
 # Build AND install into Sources/ — the one-shot command for producing the
@@ -720,7 +570,6 @@ $(MACOS_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK): apple-macos-arm64 apple-ma
 	@echo '}' >> $(MACOS_FRAMEWORK_DIR)/$(MODULE_MAP)
 	@cp $(MACOS_FRAMEWORK_DIR)/$(MODULE_MAP) $(MACOS_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(FRAMEWORK_MODULES)/
 	@$(INSTALL_NAME_TOOL) -id @rpath/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(DOTLOTTIE_PLAYER_MODULE) $(MACOS_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(DOTLOTTIE_PLAYER_MODULE)
-	$(call fixup_wgpu_rpath,$(MACOS_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(DOTLOTTIE_PLAYER_MODULE))
 	@echo "✓ macOS framework created"
 
 $(IOS_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK): apple-ios-arm64
@@ -737,7 +586,6 @@ $(IOS_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK): apple-ios-arm64
 	@echo '}' >> $(IOS_FRAMEWORK_DIR)/$(MODULE_MAP)
 	cp $(IOS_FRAMEWORK_DIR)/$(MODULE_MAP) $(IOS_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(FRAMEWORK_MODULES)/
 	$(INSTALL_NAME_TOOL) -id @rpath/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(DOTLOTTIE_PLAYER_MODULE) $(IOS_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(DOTLOTTIE_PLAYER_MODULE)
-	$(call fixup_wgpu_rpath,$(IOS_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(DOTLOTTIE_PLAYER_MODULE))
 	@echo "✓ iOS framework created"
 
 $(IOS_SIMULATOR_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK): apple-ios-x86_64 apple-ios-sim-arm64
@@ -759,7 +607,6 @@ $(IOS_SIMULATOR_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK): apple-ios-x86_64 a
 	@echo '}' >> $(IOS_SIMULATOR_FRAMEWORK_DIR)/$(MODULE_MAP)
 	cp $(IOS_SIMULATOR_FRAMEWORK_DIR)/$(MODULE_MAP) $(IOS_SIMULATOR_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(FRAMEWORK_MODULES)/
 	$(INSTALL_NAME_TOOL) -id @rpath/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(DOTLOTTIE_PLAYER_MODULE) $(IOS_SIMULATOR_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(DOTLOTTIE_PLAYER_MODULE)
-	$(call fixup_wgpu_rpath,$(IOS_SIMULATOR_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK)/$(DOTLOTTIE_PLAYER_MODULE))
 	@echo "✓ iOS Simulator framework created"
 
 $(MACCATALYST_FRAMEWORK_DIR)/$(DOTLOTTIE_PLAYER_FRAMEWORK): apple-maccatalyst-arm64 apple-maccatalyst-x86_64
@@ -948,37 +795,6 @@ apple-package: apple-frameworks
 	@echo "dlplayer-version=$(CRATE_VERSION)-$(COMMIT_HASH)" > $(APPLE_RELEASE_DIR)/version.txt
 	@echo "✓ Apple release package created: $(APPLE_RELEASE_DIR)/"
 
-# Package the shared wgpu-native library as WgpuNative.xcframework alongside
-# DotLottiePlayer. Depends on apple-package because that target wipes and
-# repopulates APPLE_RELEASE_DIR; this must run afterwards. Pulls the
-# prebuilt dylibs from the wgpu-native cache (populated by apple-wgpu-fetch,
-# or transparently by the macOS/iOS cargo builds' build.rs on a cache miss).
-# Each slice is wrapped into a proper WgpuNative.framework: shipping the raw
-# .dylib gets apps rejected by App Store validation (ITMS-90429 "Invalid
-# Swift Support") and is unsupported by CocoaPods.
-apple-wgpu-package: apple-wgpu-fetch apple-package
-	@echo "→ Packaging $(WGPU_NATIVE_XCFRAMEWORK)..."
-	@rm -rf $(WGPU_STAGE_DIR)
-	@mkdir -p $(WGPU_STAGE_DIR)/macos $(WGPU_STAGE_DIR)/ios $(WGPU_STAGE_DIR)/ios-sim
-	$(call stage_wgpu_dylib,$(WGPU_ARTIFACT_macos_arm64),$(WGPU_STAGE_DIR)/macos-arm64.dylib)
-	$(call stage_wgpu_dylib,$(WGPU_ARTIFACT_macos_x86_64),$(WGPU_STAGE_DIR)/macos-x86_64.dylib)
-	@$(LIPO) -create $(WGPU_STAGE_DIR)/macos-arm64.dylib $(WGPU_STAGE_DIR)/macos-x86_64.dylib -o $(WGPU_STAGE_DIR)/macos.dylib
-	$(call stage_wgpu_dylib,$(WGPU_ARTIFACT_ios_arm64),$(WGPU_STAGE_DIR)/ios.dylib)
-	$(call stage_wgpu_dylib,$(WGPU_ARTIFACT_ios_sim_arm64),$(WGPU_STAGE_DIR)/ios-sim-arm64.dylib)
-	$(call stage_wgpu_dylib,$(WGPU_ARTIFACT_ios_x86_64),$(WGPU_STAGE_DIR)/ios-sim-x86_64.dylib)
-	@$(LIPO) -create $(WGPU_STAGE_DIR)/ios-sim-arm64.dylib $(WGPU_STAGE_DIR)/ios-sim-x86_64.dylib -o $(WGPU_STAGE_DIR)/ios-sim.dylib
-	$(call make_wgpu_framework,$(WGPU_STAGE_DIR)/ios.dylib,$(WGPU_STAGE_DIR)/ios,iPhoneOS,MinimumOSVersion,$(MIN_IOS_VERSION),ios,$(IOS_SDK_VERSION))
-	$(call make_wgpu_framework,$(WGPU_STAGE_DIR)/ios-sim.dylib,$(WGPU_STAGE_DIR)/ios-sim,iPhoneSimulator,MinimumOSVersion,$(MIN_IOS_VERSION),7,$(IOS_SIM_SDK_VERSION))
-	$(call make_wgpu_framework,$(WGPU_STAGE_DIR)/macos.dylib,$(WGPU_STAGE_DIR)/macos,MacOSX,LSMinimumSystemVersion,$(MIN_MACOS_VERSION),macos,$(MACOS_SDK_VERSION))
-	$(call deepify_wgpu_framework,$(WGPU_STAGE_DIR)/macos/$(WGPU_NATIVE_FRAMEWORK))
-	@rm -rf $(APPLE_RELEASE_DIR)/$(WGPU_NATIVE_XCFRAMEWORK)
-	@$(XCODEBUILD) -create-xcframework \
-		-framework $(WGPU_STAGE_DIR)/macos/$(WGPU_NATIVE_FRAMEWORK) \
-		-framework $(WGPU_STAGE_DIR)/ios/$(WGPU_NATIVE_FRAMEWORK) \
-		-framework $(WGPU_STAGE_DIR)/ios-sim/$(WGPU_NATIVE_FRAMEWORK) \
-		-output $(APPLE_RELEASE_DIR)/$(WGPU_NATIVE_XCFRAMEWORK) >/dev/null
-	@echo "✓ $(WGPU_NATIVE_XCFRAMEWORK) created at $(APPLE_RELEASE_DIR)/"
-
 # Install the freshly built xcframework(s) + generated C header into the
 # Sources/ locations Package.swift's binary targets and the podspec actually
 # point at, so a single `make apple` leaves the repo ready to commit. Run
@@ -990,13 +806,6 @@ apple-install: apple-build
 	@if [ -f "$(APPLE_RELEASE_DIR)/$(C_HEADER_FILE)" ]; then \
 		cp $(APPLE_RELEASE_DIR)/$(C_HEADER_FILE) $(SOURCES_PUBLIC_DIR)/$(C_HEADER_FILE); \
 		echo "  ✓ $(C_HEADER_FILE) installed to $(SOURCES_PUBLIC_DIR)/"; \
-	fi
-	@if [ -d "$(APPLE_RELEASE_DIR)/$(WGPU_NATIVE_XCFRAMEWORK)" ]; then \
-		rm -rf $(SOURCES_CORE_DIR)/$(WGPU_NATIVE_XCFRAMEWORK); \
-		cp -R $(APPLE_RELEASE_DIR)/$(WGPU_NATIVE_XCFRAMEWORK) $(SOURCES_CORE_DIR)/; \
-		echo "  ✓ $(WGPU_NATIVE_XCFRAMEWORK) installed to $(SOURCES_CORE_DIR)/"; \
-	else \
-		rm -rf $(SOURCES_CORE_DIR)/$(WGPU_NATIVE_XCFRAMEWORK); \
 	fi
 	@echo "✓ Install complete"
 
@@ -1013,10 +822,9 @@ apple-check-xcode:
 		exit 1; \
 	fi
 
-# Install Rust targets required for Apple builds and pre-warm both the Cargo
-# registry and the wgpu-native release cache (both require network, only
-# needed once).
-apple-setup: $(if $(filter 0,$(WEBGPU)),,apple-wgpu-fetch)
+# Install Rust targets required for Apple builds and pre-warm the Cargo
+# registry (requires network, only needed once).
+apple-setup:
 	@echo "→ Installing Apple Rust targets..."
 	@rustup target add \
 		aarch64-apple-darwin \

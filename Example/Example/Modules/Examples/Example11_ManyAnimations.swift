@@ -3,15 +3,14 @@
 //  DotLottieIosTestApp
 //
 //  Many animations on screen at once, with a CPU/WebGPU toggle and a live metrics HUD.
-//  Stresses the cost of many concurrent render contexts. Note that each WebGPU tile builds
-//  its own wgpu device, whereas the CPU tiles share one Metal device — so this is where the
-//  CPU renderer can overtake WebGPU as the tile count climbs.
+//  Stresses the cost of many concurrent render contexts. All WebGPU tiles share one device, as
+//  the CPU tiles do.
 //
 
 import SwiftUI
 import DotLottie
 
-#if canImport(WgpuNative) && ((os(iOS) && !targetEnvironment(macCatalyst)) || os(macOS))
+#if DOTLOTTIE_WEBGPU && ((os(iOS) && !targetEnvironment(macCatalyst)) || os(macOS))
 
 /// Looping animations from the bundle, cycled to fill the grid.
 private let benchmarkAnimationPool = [
