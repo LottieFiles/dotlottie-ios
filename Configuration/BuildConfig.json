@@ -11,6 +11,7 @@
         "dotlottie": true,
         "state-machines": true,
         "theming": true,
+        "scripting": true,
         "webgpu": false
     }
 }

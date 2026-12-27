@@ -43,6 +43,10 @@ typedef enum dotlottieDotLottieResult {
    * The animation data is not Lottie JSON the renderer can load.
    */
   InvalidAnimation = 10,
+  InvalidScript = 11,
+  SimdUnsupported = 12,
+  ScriptNotFound = 13,
+  ScriptTimeout = 14,
 } dotlottieDotLottieResult;
 
 typedef enum dotlottieMode {
@@ -107,6 +111,29 @@ typedef enum dotlottieStateMachineEventType {
   StateMachineInputFired = 10,
 } dotlottieStateMachineEventType;
 
+typedef enum dotlottieDotLottieInputKind {
+  dotlottieDotLottieInputKind_PointerMove = 1,
+  dotlottieDotLottieInputKind_PointerDown = 2,
+  dotlottieDotLottieInputKind_PointerUp = 3,
+  dotlottieDotLottieInputKind_PointerLeave = 4,
+  dotlottieDotLottieInputKind_PointerCancel = 5,
+  dotlottieDotLottieInputKind_Wheel = 6,
+  dotlottieDotLottieInputKind_KeyDown = 7,
+  dotlottieDotLottieInputKind_KeyUp = 8,
+  dotlottieDotLottieInputKind_Text = 9,
+  dotlottieDotLottieInputKind_Blur = 10,
+} dotlottieDotLottieInputKind;
+
+typedef enum dotlottieDotLottieScriptInputKind {
+  dotlottieDotLottieScriptInputKind_Number = 0,
+  dotlottieDotLottieScriptInputKind_Boolean = 1,
+  dotlottieDotLottieScriptInputKind_Color = 2,
+  dotlottieDotLottieScriptInputKind_Choice = 3,
+  dotlottieDotLottieScriptInputKind_Text = 4,
+  dotlottieDotLottieScriptInputKind_Trigger = 5,
+  dotlottieDotLottieScriptInputKind_Numbers = 6,
+} dotlottieDotLottieScriptInputKind;
+
 /**
  * Opaque C-facing wrapper for StateMachineEngine.
  * Always present; inner is only populated with state-machines feature.
@@ -118,6 +145,44 @@ typedef struct dotlottieDotLottieStateMachine dotlottieDotLottieStateMachine;
 typedef struct dotlottiePlayer dotlottiePlayer;
 
 typedef struct dotlottieRgba dotlottieRgba;
+
+typedef struct dotlottieDotLottieInputEvent {
+  uint8_t kind;
+  uint8_t modifiers;
+  uint16_t pointer;
+  uint32_t code;
+  float x;
+  float y;
+  float dx;
+  float dy;
+  float pressure;
+  float age;
+} dotlottieDotLottieInputEvent;
+
+typedef struct dotlottieDotLottieScriptText {
+  const char *data;
+  uintptr_t len;
+} dotlottieDotLottieScriptText;
+
+typedef struct dotlottieDotLottieScriptNumbers {
+  const float *data;
+  uintptr_t len;
+} dotlottieDotLottieScriptNumbers;
+
+typedef union dotlottieDotLottieScriptInputData {
+  float number;
+  bool boolean;
+  uint32_t color;
+  uint32_t choice;
+  struct dotlottieDotLottieScriptText text;
+  uint32_t trigger;
+  struct dotlottieDotLottieScriptNumbers numbers;
+} dotlottieDotLottieScriptInputData;
+
+typedef struct dotlottieDotLottieScriptInput {
+  uint32_t kind;
+  union dotlottieDotLottieScriptInputData data;
+} dotlottieDotLottieScriptInput;
 
 /**
  * Loads bytes for an asset `src` the player cannot resolve itself.
@@ -361,6 +426,64 @@ enum dotlottieDotLottieResult dotlottie_load_animation(struct dotlottiePlayer *p
 enum dotlottieDotLottieResult dotlottie_load_dotlottie_data(struct dotlottiePlayer *ptr,
                                                             const char *file_data,
                                                             uintptr_t file_size);
+
+enum dotlottieDotLottieResult dotlottie_load_script(struct dotlottiePlayer *ptr,
+                                                    const char *script_id);
+
+enum dotlottieDotLottieResult dotlottie_set_autoplay_scripts(struct dotlottiePlayer *ptr,
+                                                             bool autoplay);
+
+bool dotlottie_get_autoplay_scripts(struct dotlottiePlayer *ptr);
+
+enum dotlottieDotLottieResult dotlottie_load_script_data(struct dotlottiePlayer *ptr,
+                                                         const uint8_t *data,
+                                                         uintptr_t size,
+                                                         float width,
+                                                         float height);
+
+enum dotlottieDotLottieResult dotlottie_script_device_event(struct dotlottiePlayer *ptr,
+                                                            const struct dotlottieDotLottieInputEvent *events,
+                                                            uintptr_t count);
+
+enum dotlottieDotLottieResult dotlottie_set_script_input(struct dotlottiePlayer *ptr,
+                                                         const char *id,
+                                                         const struct dotlottieDotLottieScriptInput *value);
+
+enum dotlottieDotLottieResult dotlottie_get_script_input_index(struct dotlottiePlayer *ptr,
+                                                               const char *id,
+                                                               uint32_t *index);
+
+enum dotlottieDotLottieResult dotlottie_set_script_input_at(struct dotlottiePlayer *ptr,
+                                                            uint32_t index,
+                                                            const struct dotlottieDotLottieScriptInput *value);
+
+enum dotlottieDotLottieResult dotlottie_get_script_input(struct dotlottiePlayer *ptr,
+                                                         const char *id,
+                                                         struct dotlottieDotLottieScriptInput *value);
+
+int32_t dotlottie_poll_script_input(struct dotlottiePlayer *ptr,
+                                    const char **id,
+                                    struct dotlottieDotLottieScriptInput *value);
+
+int32_t dotlottie_poll_script_log(struct dotlottiePlayer *ptr, const char **line);
+
+enum dotlottieDotLottieResult dotlottie_set_script_seed(struct dotlottiePlayer *ptr, uint32_t seed);
+
+enum dotlottieDotLottieResult dotlottie_unload_script(struct dotlottiePlayer *ptr);
+
+bool dotlottie_is_script_running(struct dotlottiePlayer *ptr);
+
+enum dotlottieDotLottieResult dotlottie_get_script_error(struct dotlottiePlayer *ptr,
+                                                         char *buffer,
+                                                         uintptr_t capacity,
+                                                         uintptr_t *size_out);
+
+enum dotlottieDotLottieResult dotlottie_get_script_error_code(struct dotlottiePlayer *ptr);
+
+enum dotlottieDotLottieResult dotlottie_set_script_limit(struct dotlottiePlayer *ptr,
+                                                         uint32_t units);
+
+uint32_t dotlottie_get_script_limit(struct dotlottiePlayer *ptr);
 
 /**
  * Set a resolver for assets outside the dotLottie container (remote URLs,

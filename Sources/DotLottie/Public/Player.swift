@@ -30,13 +30,30 @@ class Player: ObservableObject {
     private var hasRenderedFirstFrame = false
     
     private var hasResized = false
+
+#if os(iOS)
+    let script: DotLottieScript
+#endif
     
     init(config: Config, threads : Int? = nil) {
         if let threads = threads {
             DotLottiePlayer.requestThreads(UInt32(max(0, threads)))
         }
         self.dotLottiePlayer = DotLottiePlayer(config: config)
+#if os(iOS)
+        self.script = DotLottieScript(player: dotLottiePlayer)
+#endif
     }
+
+#if os(iOS)
+    func setAutoplayScripts(_ autoplay: Bool) {
+        dotLottiePlayer.setAutoplayScripts(autoplay)
+    }
+
+    func setScriptLimit(_ units: UInt32) {
+        dotLottiePlayer.setScriptLimit(units)
+    }
+#endif
     
     public func loadAnimationData(animationData: String, width: Int, height: Int) throws {
         try assertValidRenderSize(width: width, height: height)
@@ -135,9 +152,16 @@ class Player: ObservableObject {
     /// Advances playback by `dt` **milliseconds** (the core's tick contract)
     /// and returns the rendered frame, or nil if nothing changed.
     public func tick(dt: Float) -> CGImage? {
+#if os(iOS)
+        guard isLoaded() || script.needsLastFrame else { return nil }
+
+        script.beforeTick()
+        defer { script.afterTick() }
+#else
         if !self.isLoaded() {
             return nil
         }
+#endif
 
         let tick = dotLottiePlayer.tick(dt: dt)
 
@@ -232,7 +256,11 @@ class Player: ObservableObject {
     }
     
     public func isLoaded() -> Bool {
-        dotLottiePlayer.isLoaded()
+#if os(iOS)
+        return dotLottiePlayer.isLoaded() || script.isRunning
+#else
+        return dotLottiePlayer.isLoaded()
+#endif
     }
     
     public func isPlaying() -> Bool {

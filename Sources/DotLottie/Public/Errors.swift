@@ -23,6 +23,10 @@ public enum DotLottieError: Int, Error, LocalizedError, CaseIterable {
     case animationNotFound = 9
     /// The animation data could not be parsed.
     case invalidAnimation = 10
+    case invalidScript = 11
+    case simdUnsupported = 12
+    case scriptNotFound = 13
+    case scriptTimeout = 14
 
     /// nil for `Success`; `.unknown` for a code this SDK version does not know.
     init?(_ result: dotlottieDotLottieResult) {
@@ -42,6 +46,10 @@ public enum DotLottieError: Int, Error, LocalizedError, CaseIterable {
         case .invalidArchive: return "The data is not a readable .lottie archive."
         case .animationNotFound: return "The .lottie archive has no animation with that id."
         case .invalidAnimation: return "The animation data could not be parsed."
+        case .invalidScript: return "The script is none that this player can run, or it failed."
+        case .simdUnsupported: return "The script was built with SIMD, which this player does not have."
+        case .scriptNotFound: return "The .lottie archive has no script with that id."
+        case .scriptTimeout: return "The script computed for longer than it may."
         }
     }
 }

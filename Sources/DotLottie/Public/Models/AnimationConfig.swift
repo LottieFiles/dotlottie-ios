@@ -32,6 +32,12 @@ public struct AnimationConfig {
     /// remote URL. Called synchronously while the animation loads or renders.
     public var assetResolver: AssetResolver? = nil
 
+    #if os(iOS)
+    public var autoplayScripts: Bool = true
+    public var scriptInputs: [String: ScriptInputValue] = [:]
+    public var scriptLimit: UInt32 = 1 << 28
+    #endif
+
     #if !os(watchOS)
     public init(
         autoplay: Bool? = false,

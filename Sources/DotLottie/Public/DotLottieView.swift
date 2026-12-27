@@ -84,7 +84,7 @@ public struct DotLottieView: ViewRepresentable, DotLottie {
         // All animations will be paused if this is not set to false here.
         uiView.isPaused = false
         
-        if self.dotLottieViewModel.framerate != 30 {
+        if uiView.preferredFramesPerSecond != self.dotLottieViewModel.framerate {
             uiView.preferredFramesPerSecond = self.dotLottieViewModel.framerate
         }
         

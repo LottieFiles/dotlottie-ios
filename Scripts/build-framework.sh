@@ -58,11 +58,15 @@ echo "📖 Reading configuration..."
 # "webgpu" is not a cargo feature: it switches the build to WEBGPU=1.
 FEATURES=""
 WEBGPU=0
+SCRIPTING=0
 while IFS= read -r line; do
     FEATURE=$(echo "$line" | sed 's/.*"\([^"]*\)"[[:space:]]*:[[:space:]]*true.*/\1/')
     if [ "$FEATURE" = "webgpu" ]; then
         WEBGPU=1
         echo -e "   ${BLUE}🎮 webgpu${NC}"
+    elif [ "$FEATURE" = "scripting" ]; then
+        SCRIPTING=1
+        echo "   ✓ scripting"
     elif [ -n "$FEATURE" ]; then
         if [ -z "$FEATURES" ]; then
             FEATURES="$FEATURE"
@@ -109,11 +113,12 @@ echo -e "${BLUE}⚙️  Building framework...${NC}"
 echo "   Target: $MAKE_TARGET"
 echo "   Features: $FEATURES"
 echo "   WebGPU: $WEBGPU"
+echo "   Scripting: $SCRIPTING"
 echo ""
 
 export FEATURES="$FEATURES"
 
-if make -C "$REPO_ROOT" "$MAKE_TARGET" WEBGPU="$WEBGPU"; then
+if make -C "$REPO_ROOT" "$MAKE_TARGET" WEBGPU="$WEBGPU" SCRIPTING="$SCRIPTING"; then
     echo ""
     echo -e "${GREEN}✅ Build completed successfully!${NC}"
 else

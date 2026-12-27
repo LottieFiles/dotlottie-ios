@@ -207,6 +207,18 @@ public final class DotLottieAnimation: ObservableObject {
             self.player.setAssetResolver(assetResolver)
         }
 
+#if os(iOS)
+        self.player.setAutoplayScripts(config.autoplayScripts)
+        self.player.setScriptLimit(config.scriptLimit)
+        for (id, value) in config.scriptInputs {
+            self.script.setInput(id, to: value)
+        }
+        self.script.onFirstStart = { [weak self] in
+            guard let self = self, self.framerate == 30 else { return }
+            self.framerate = 60
+        }
+#endif
+
         if (config.width != nil || config.height != nil) {
             self.sizeOverrideActive = true
         }
@@ -274,6 +286,9 @@ public final class DotLottieAnimation: ObservableObject {
     
     /// Passes the .lottie Data to the Core
     private func loadDotLottie(data: Data) throws {
+#if os(iOS)
+        defer { script.poll() }
+#endif
         do {
             try player.loadDotlottieData(data: data, width: self.animationModel.width, height: self.animationModel.height)
             
@@ -353,6 +368,11 @@ public final class DotLottieAnimation: ObservableObject {
         self.player.unsubscribe(observer: observer);
     }
     
+#if os(iOS)
+
+    public var script: DotLottieScript { player.script }
+#endif
+
     // MARK: Background color
     #if !os(watchOS)
     public func setBackgroundColor(bgColor: CIImage) {

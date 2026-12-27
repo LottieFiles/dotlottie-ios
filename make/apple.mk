@@ -6,11 +6,14 @@
 DOTLOTTIE_RS := deps/dotlottie-rs/dotlottie-rs
 
 # Release profile for the engine build.
-export CARGO_PROFILE_RELEASE_OPT_LEVEL ?= 2
+export CARGO_PROFILE_RELEASE_OPT_LEVEL ?= 3
 export CARGO_PROFILE_RELEASE_LTO ?= fat
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS ?= 1
 export CARGO_PROFILE_RELEASE_PANIC ?= abort
 export CARGO_PROFILE_RELEASE_STRIP ?= symbols
+
+APPLE_PATH_ARGS ?= --remap-path-prefix=$(HOME)=home
+export RUSTFLAGS ?= $(APPLE_PATH_ARGS)
 
 XCODE_PATH ?= $(shell xcode-select -p 2>/dev/null || echo "/Applications/Xcode.app/Contents/Developer")
 MIN_IOS_VERSION ?= 13.0
@@ -31,6 +34,10 @@ APPLE_DEFAULT_FEATURES_NO_AUDIO = tvg,tvg-cpu,c_api,dotlottie,state-machines,the
 APPLE_AUDIO_FEATURES = audio,audio-wav,audio-flac,audio-ogg,audio-m4a
 
 APPLE_DEFAULT_FEATURES = $(APPLE_DEFAULT_FEATURES_NO_AUDIO),$(APPLE_AUDIO_FEATURES)
+
+SCRIPTING ?= 1
+comma := ,
+APPLE_IOS_SCRIPTING = $(if $(filter 0,$(SCRIPTING)),,$(comma)scripting)
 
 # Active feature set — defaults to base (software-only)
 APPLE_FEATURES ?= $(APPLE_BASE_FEATURES)
@@ -95,7 +102,8 @@ INSTALL_NAME_TOOL := install_name_tool
 XCODEBUILD := xcodebuild
 
 # Get version information
-CRATE_VERSION = $(shell grep -m 1 'version =' $(DOTLOTTIE_RS)/Cargo.toml | grep -o '[0-9][0-9.]*')
+CRATE_VERSION = $(shell sed -n 's/^version = "\(.*\)"$$/\1/p' $(DOTLOTTIE_RS)/Cargo.toml)
+BUNDLE_VERSION = $(firstword $(subst -, ,$(CRATE_VERSION)))
 
 COMMIT_HASH := $(shell git rev-parse --short HEAD)
 
@@ -110,8 +118,8 @@ define create_framework_structure
 		-c "Add :CFBundleIdentifier string com.dotlottie.$(DOTLOTTIE_PLAYER_MODULE)" \
 		-c "Add :CFBundleName string $(DOTLOTTIE_PLAYER_MODULE)" \
 		-c "Add :CFBundleDisplayName string $(DOTLOTTIE_PLAYER_MODULE)" \
-		-c "Add :CFBundleVersion string $(CRATE_VERSION)" \
-		-c "Add :CFBundleShortVersionString string $(CRATE_VERSION)" \
+		-c "Add :CFBundleVersion string $(BUNDLE_VERSION)" \
+		-c "Add :CFBundleShortVersionString string $(BUNDLE_VERSION)" \
 		-c "Add :CFBundlePackageType string FMWK" \
 		-c "Add :CFBundleExecutable string $(DOTLOTTIE_PLAYER_MODULE)" \
 		-c "Add :MinimumOSVersion string $(2)" \
@@ -432,7 +440,7 @@ apple-ios-arm64: apple-check-xcode
 		--target $(APPLE_TARGET_ios_arm64) \
 		--release \
 		--no-default-features \
-		--features $(APPLE_DEFAULT_FEATURES),$(APPLE_FEATURES) >/dev/null
+		--features $(APPLE_DEFAULT_FEATURES),$(APPLE_FEATURES)$(APPLE_IOS_SCRIPTING) >/dev/null
 	@echo "✓ iOS ARM64 build complete"
 
 # iOS x86_64 (simulator)
@@ -453,7 +461,7 @@ apple-ios-x86_64: apple-check-xcode
 		--target $(APPLE_TARGET_ios_x86_64) \
 		--release \
 		--no-default-features \
-		--features $(APPLE_DEFAULT_FEATURES),$(APPLE_FEATURES) >/dev/null
+		--features $(APPLE_DEFAULT_FEATURES),$(APPLE_FEATURES)$(APPLE_IOS_SCRIPTING) >/dev/null
 	@echo "✓ iOS x86_64 simulator build complete"
 
 # iOS ARM64 Simulator
@@ -474,7 +482,7 @@ apple-ios-sim-arm64: apple-check-xcode
 		--target $(APPLE_TARGET_ios_sim_arm64) \
 		--release \
 		--no-default-features \
-		--features $(APPLE_DEFAULT_FEATURES),$(APPLE_FEATURES) >/dev/null
+		--features $(APPLE_DEFAULT_FEATURES),$(APPLE_FEATURES)$(APPLE_IOS_SCRIPTING) >/dev/null
 	@echo "✓ iOS ARM64 simulator build complete"
 
 # Mac Catalyst ARM64
@@ -667,7 +675,7 @@ apple-watchos-armv7k: apple-check-xcode
 	CFLAGS="-arch armv7k -isysroot $(WATCHOS_SDK) -mwatchos-version-min=$(MIN_WATCHOS_VERSION)" \
 	CXXFLAGS="-arch armv7k -isysroot $(WATCHOS_SDK) -mwatchos-version-min=$(MIN_WATCHOS_VERSION)" \
 	CARGO_TARGET_ARMV7K_APPLE_WATCHOS_LINKER="$(shell xcrun -sdk watchos --find clang)" \
-	RUSTFLAGS="-Ctarget-feature=-neon" \
+	RUSTFLAGS="$(APPLE_PATH_ARGS) -Ctarget-feature=-neon" \
 	cargo +nightly rustc \
 		--manifest-path $(DOTLOTTIE_RS)/Cargo.toml \
 		--crate-type staticlib \

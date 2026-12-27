@@ -1386,6 +1386,145 @@ public class DotLottiePlayer {
         }
     }
 
+#if os(iOS)
+
+    @discardableResult
+    public func setAutoplayScripts(_ autoplay: Bool) -> Bool {
+        guard let ptr = playerPtr else { return false }
+        return dotlottie_set_autoplay_scripts(ptr, autoplay) == Success
+    }
+
+    @discardableResult
+    public func loadScript(id: String) -> Bool {
+        guard let ptr = playerPtr else { return false }
+        return id.withCString { dotlottie_load_script(ptr, $0) == Success }
+    }
+
+    @discardableResult
+    public func unloadScript() -> Bool {
+        guard let ptr = playerPtr else { return false }
+        return dotlottie_unload_script(ptr) == Success
+    }
+
+    public func isScriptRunning() -> Bool {
+        guard let ptr = playerPtr else { return false }
+        return dotlottie_is_script_running(ptr)
+    }
+
+    public func scriptError() -> String? {
+        guard let ptr = playerPtr else { return nil }
+        return stringFromBufferAPI { dotlottie_get_script_error(ptr, $0, $1, $2) }
+    }
+
+    public func scriptErrorCode() -> DotLottieError? {
+        guard let ptr = playerPtr else { return nil }
+        return DotLottieError(dotlottie_get_script_error_code(ptr))
+    }
+
+    @discardableResult
+    public func setScriptLimit(_ units: UInt32) -> Bool {
+        guard let ptr = playerPtr else { return false }
+        return dotlottie_set_script_limit(ptr, units) == Success
+    }
+
+    public func pollScriptLog() -> String? {
+        guard let ptr = playerPtr else { return nil }
+        var line: UnsafePointer<CChar>? = nil
+        guard dotlottie_poll_script_log(ptr, &line) == 1 else { return nil }
+        return line.map { String(cString: $0) }
+    }
+
+    @discardableResult
+    public func scriptDeviceEvent(_ event: ScriptDeviceEvent, age: TimeInterval = 0) -> Bool {
+        guard let ptr = playerPtr else { return false }
+        var cEvent = dotlottieDotLottieInputEvent()
+        cEvent.kind = event.kind.rawValue
+        cEvent.modifiers = event.modifiers.rawValue
+        cEvent.pointer = event.pointer
+        cEvent.code = event.code
+        cEvent.x = event.x
+        cEvent.y = event.y
+        cEvent.dx = event.dx
+        cEvent.dy = event.dy
+        cEvent.pressure = event.pressure
+        cEvent.age = Float(age)
+        return dotlottie_script_device_event(ptr, &cEvent, 1) == Success
+    }
+
+    @discardableResult
+    public func setScriptInput(id: String, value: ScriptInputValue) -> Bool {
+        guard let ptr = playerPtr else { return false }
+
+        func set(
+            _ kind: dotlottieDotLottieScriptInputKind, _ data: dotlottieDotLottieScriptInputData
+        ) -> Bool {
+            var input = dotlottieDotLottieScriptInput(kind: kind.rawValue, data: data)
+            return id.withCString { dotlottie_set_script_input(ptr, $0, &input) == Success }
+        }
+
+        switch value {
+        case .number(let number):
+            return set(dotlottieDotLottieScriptInputKind_Number, .init(number: number))
+        case .boolean(let boolean):
+            return set(dotlottieDotLottieScriptInputKind_Boolean, .init(boolean: boolean))
+        case .color(let color):
+            return set(dotlottieDotLottieScriptInputKind_Color, .init(color: color))
+        case .choice(let choice):
+            return set(dotlottieDotLottieScriptInputKind_Choice, .init(choice: choice))
+        case .trigger(let times):
+            return set(dotlottieDotLottieScriptInputKind_Trigger, .init(trigger: times))
+        case .text(let text):
+            return text.utf8CString.withUnsafeBufferPointer { characters in
+                let part = dotlottieDotLottieScriptText(
+                    data: characters.baseAddress, len: UInt(characters.count - 1))
+                return set(dotlottieDotLottieScriptInputKind_Text, .init(text: part))
+            }
+        case .numbers(let numbers):
+            return numbers.withUnsafeBufferPointer { list in
+                let part = dotlottieDotLottieScriptNumbers(
+                    data: list.baseAddress, len: UInt(list.count))
+                return set(dotlottieDotLottieScriptInputKind_Numbers, .init(numbers: part))
+            }
+        }
+    }
+
+    public func scriptInput(id: String) -> ScriptInputValue? {
+        guard let ptr = playerPtr else { return nil }
+        var input = dotlottieDotLottieScriptInput()
+        guard id.withCString({ dotlottie_get_script_input(ptr, $0, &input) }) == Success else {
+            return nil
+        }
+        return scriptInputValue(of: input)
+    }
+
+    public func pollScriptInput() -> (id: String, value: ScriptInputValue)? {
+        guard let ptr = playerPtr else { return nil }
+        var id: UnsafePointer<CChar>? = nil
+        var input = dotlottieDotLottieScriptInput()
+        guard dotlottie_poll_script_input(ptr, &id, &input) == 1,
+              let id = id, let value = scriptInputValue(of: input) else { return nil }
+        return (String(cString: id), value)
+    }
+
+    private func scriptInputValue(of input: dotlottieDotLottieScriptInput) -> ScriptInputValue? {
+        let data = input.data
+        switch dotlottieDotLottieScriptInputKind(rawValue: input.kind) {
+        case dotlottieDotLottieScriptInputKind_Number: return .number(data.number)
+        case dotlottieDotLottieScriptInputKind_Boolean: return .boolean(data.boolean)
+        case dotlottieDotLottieScriptInputKind_Color: return .color(data.color)
+        case dotlottieDotLottieScriptInputKind_Choice: return .choice(data.choice)
+        case dotlottieDotLottieScriptInputKind_Trigger: return .trigger(data.trigger)
+        case dotlottieDotLottieScriptInputKind_Text:
+            let bytes = UnsafeRawBufferPointer(start: data.text.data, count: Int(data.text.len))
+            return .text(String(decoding: bytes, as: UTF8.self))
+        case dotlottieDotLottieScriptInputKind_Numbers:
+            let list = UnsafeBufferPointer(start: data.numbers.data, count: Int(data.numbers.len))
+            return .numbers(Array(list))
+        default: return nil
+        }
+    }
+
+#endif
     // MARK: - Observers
 
     public func subscribe(observer: Observer) {

@@ -111,7 +111,22 @@ public class Coordinator: NSObject, MTKViewDelegate {
         
         setupMetal(mtkView: mtkView)
         setupPlatformSpecificGestures(mtkView: mtkView)
+#if os(iOS)
+        mtkView.addGestureRecognizer(ScriptTouches(script: viewModel.script) { [weak self, weak mtkView] in
+            guard let self = self, let mtkView = mtkView else { return $0 }
+            return self.canvasPoint(of: $0, in: mtkView.bounds)
+        })
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(willEnterForeground),
+            name: UIApplication.willEnterForegroundNotification, object: nil)
+#endif
     }
+
+#if os(iOS)
+    @objc private func willEnterForeground() {
+        if viewModel.script.isRunning { lastDrawTime = 0 }
+    }
+#endif
     
     // MARK: - Setup Methods
     
@@ -248,6 +263,17 @@ public class Coordinator: NSObject, MTKViewDelegate {
         }
     }
     
+#if os(iOS)
+    func canvasPoint(of location: CGPoint, in bounds: CGRect) -> CGPoint {
+        let canvas = CGSize(width: viewModel.animationModel.width, height: viewModel.animationModel.height)
+        guard canvas.width > 0, canvas.height > 0, bounds.width > 0, bounds.height > 0 else { return .zero }
+        let shown = AVMakeRect(aspectRatio: canvas, insideRect: bounds)
+        return CGPoint(
+            x: (location.x - shown.minX) * canvas.width / shown.width,
+            y: (location.y - shown.minY) * canvas.height / shown.height)
+    }
+#endif
+
     // MARK: - Coordinate Calculation (Shared with platform-specific scaling)
     
     private func calculateCoordinates(location: CGPoint) -> CGPoint {
