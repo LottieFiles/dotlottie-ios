@@ -80,6 +80,27 @@ final class DotLottieTests: XCTestCase {
         XCTAssertTrue(animation.error(), "resizing to an invalid (zero) size should set the error flag")
     }
 
+    func testOversizedResizeIsScaledDownAndStillRenders() {
+        let animation = makeMinimalAnimation()
+        animation.resize(width: 65_536, height: 65_536)
+        XCTAssertFalse(animation.error(), "an oversized resize should not stop rendering")
+        XCTAssertEqual(animation.animationModel.width, 8192)
+        XCTAssertEqual(animation.animationModel.height, 8192)
+
+        animation.resize(width: 81_920, height: 640)
+        XCTAssertEqual(animation.animationModel.width, 8192)
+        XCTAssertEqual(animation.animationModel.height, 64)
+        let frame = animation.tick(milliseconds: 16.7)
+        XCTAssertEqual(frame?.width, 8192)
+        XCTAssertEqual(frame?.height, 64)
+    }
+
+    func testCappedRenderSizeKeepsSizesThatFit() {
+        XCTAssertTrue(DotLottieAnimation.cappedRenderSize(width: 8192, height: 4320) == (8192, 4320))
+        XCTAssertTrue(DotLottieAnimation.cappedRenderSize(width: 1, height: 100_000) == (1, 8192))
+        XCTAssertTrue(DotLottieAnimation.cappedRenderSize(width: 100_000, height: 0) == (8192, 0))
+    }
+
     // MARK: - Custom dimensions from config
 
     func testCustomWidthHeightFromConfig() {
