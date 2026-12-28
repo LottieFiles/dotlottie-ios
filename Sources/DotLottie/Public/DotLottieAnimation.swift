@@ -869,7 +869,26 @@ public final class DotLottieAnimation: ObservableObject {
         player.setConfig(config: config)
     }
     
+    /// The longest side, in pixels, that `resize` renders at. A full frame at this size takes 256 MB.
+    static let maxRenderSide = 8192
+
+    /// Scales a size down so its longest side fits `maxRenderSide`, keeping the aspect ratio.
+    static func cappedRenderSize(width: Int, height: Int) -> (width: Int, height: Int) {
+        let longest = max(width, height)
+        guard longest > maxRenderSide else { return (width, height) }
+        let scale = Double(maxRenderSide) / Double(longest)
+        func scaled(_ side: Int) -> Int {
+            // Leave zero and negative sides alone so they are still reported as invalid.
+            side > 0 ? max(1, Int((Double(side) * scale).rounded())) : side
+        }
+        return (scaled(width), scaled(height))
+    }
+
+    /// Sets the size, in pixels, that the animation renders at. Sizes with a side longer than
+    /// 8192 pixels are scaled down to fit, and the view stretches the frame to its own size.
     public func resize(width: Int, height: Int) {
+        // MetalKit reports whatever size the layout gives the view, which can be far too big to allocate.
+        let (width, height) = Self.cappedRenderSize(width: width, height: height)
         self.animationModel.width = width
         self.animationModel.height = height
         

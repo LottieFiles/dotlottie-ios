@@ -103,7 +103,7 @@ class Player: ObservableObject {
         deallocateRenderBuffer()
 
         // Allocate new buffer
-        bufferSize = Int(WIDTH * HEIGHT)
+        bufferSize = Int(WIDTH) * Int(HEIGHT)
         renderBuffer = UnsafeMutablePointer<UInt32>.allocate(capacity: bufferSize)
         renderBuffer?.initialize(repeating: 0, count: bufferSize)
 
