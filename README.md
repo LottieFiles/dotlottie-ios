@@ -34,7 +34,7 @@ Via CocoaPods
 CocoaPods trunk no longer accepts new versions, so `0.18.0` is the last release published there. For later releases, point the pod at this repository and a release tag in your Podfile:
 
 ```ruby
-pod 'LottieFiles-dotLottie-iOS', :git => 'https://github.com/LottieFiles/dotlottie-ios.git', :tag => 'v0.19.0'
+pod 'LottieFiles-dotLottie-iOS', :git => 'https://github.com/LottieFiles/dotlottie-ios.git', :tag => 'v0.19.1'
 ```
 
 The pod supports iOS 13.0+ and macOS 11.0+.
