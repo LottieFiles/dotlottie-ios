@@ -1434,7 +1434,13 @@ public class DotLottiePlayer {
     }
 
     private func pollEvents() {
-        guard playerPtr != nil else { return }
+        guard let ptr = playerPtr else { return }
+
+        // The engine's queue is short and drops the load event if a state machine runs without polling it.
+        var event = dotlottieDotLottiePlayerEvent()
+        while dotlottie_poll_event(ptr, &event) == 1 {
+            handlePlayerEvent(event)
+        }
 
         if isStateMachineRunning, let smPtr = stateMachinePtr {
             var smEvent = dotlottieStateMachineEvent()
@@ -1444,11 +1450,6 @@ public class DotLottiePlayer {
             var internalEvent = dotlottieStateMachineInternalEvent()
             while dotlottie_state_machine_poll_internal_event(smPtr, &internalEvent) == 1 {
                 handleStateMachineInternalEvent(internalEvent)
-            }
-        } else if let ptr = playerPtr {
-            var event = dotlottieDotLottiePlayerEvent()
-            while dotlottie_poll_event(ptr, &event) == 1 {
-                handlePlayerEvent(event)
             }
         }
     }

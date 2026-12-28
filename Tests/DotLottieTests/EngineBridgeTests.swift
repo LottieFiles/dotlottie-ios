@@ -3,6 +3,26 @@ import XCTest
 
 @testable import DotLottie
 
+private final class EventRecorder: Observer, StateMachineObserver {
+    var loads = 0
+    var frames = 0
+    var enteredStates: [String] = []
+
+    func onLoad() { loads += 1 }
+    func onLoadError() {}
+    func onPlay() {}
+    func onPause() {}
+    func onStop() {}
+    func onFrame(frameNo: Float) { frames += 1 }
+    func onRender(frameNo: Float) {}
+    func onLoop(loopCount: UInt32) {}
+    func onComplete() {}
+
+    func onTransition(previousState: String, newState: String) {}
+    func onStateEntered(enteringState: String) { enteredStates.append(enteringState) }
+    func onStateExit(leavingState: String) {}
+}
+
 /// Covers the parts of the bridge that follow the engine's C API directly: string getters,
 /// load errors, the render target stride and the shared thread count.
 final class EngineBridgeTests: XCTestCase {
@@ -93,6 +113,27 @@ final class EngineBridgeTests: XCTestCase {
         XCTAssertFalse(player.setSoftwareTarget(
             buffer: buffer, width: UInt32(width), height: UInt32(height), stride: UInt32(width - 1)
         ), "a stride narrower than the frame must be refused")
+    }
+
+    func testPlayerEventsArriveWhileAStateMachineRuns() {
+        let (player, buffer) = makePlayer()
+        defer { buffer.deallocate() }
+        let observer = EventRecorder()
+        player.subscribe(observer: observer)
+        player.stateMachineSubscribe(observer: observer)
+
+        XCTAssertTrue(player.loadAnimationData(animationData: Fixtures.minimalLottieJSON))
+        XCTAssertTrue(player.stateMachineLoadData(stateMachine: Fixtures.minimalStateMachineJSON))
+        XCTAssertTrue(player.stateMachineStart())
+        // More frames than the engine's event queue holds.
+        for _ in 0..<5 {
+            for _ in 0..<5 { _ = player.tick(dt: 16) }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+
+        XCTAssertEqual(observer.loads, 1)
+        XCTAssertGreaterThan(observer.frames, 5)
+        XCTAssertEqual(observer.enteredStates, ["playing"])
     }
 
     func testThreadCountIsSharedByEveryPlayer() {
