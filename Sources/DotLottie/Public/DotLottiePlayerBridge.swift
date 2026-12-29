@@ -231,10 +231,10 @@ public struct ManifestAnimation {
     public var id: String
     public var name: String?
     public var initialTheme: String?
-    public var background: String?
+    public var background: UInt32?
     public var themes: [String]?
 
-    public init(id: String, name: String? = nil, initialTheme: String? = nil, background: String? = nil, themes: [String]? = nil) {
+    public init(id: String, name: String? = nil, initialTheme: String? = nil, background: UInt32? = nil, themes: [String]? = nil) {
         self.id = id
         self.name = name
         self.initialTheme = initialTheme
@@ -872,7 +872,7 @@ public class DotLottiePlayer {
         return parseManifestJSON(jsonString)
     }
 
-    private func parseManifestJSON(_ json: String) -> Manifest? {
+    func parseManifestJSON(_ json: String) -> Manifest? {
         guard let data = json.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
@@ -897,7 +897,7 @@ public class DotLottiePlayer {
                     id: id,
                     name: anim["name"] as? String,
                     initialTheme: anim["initialTheme"] as? String,
-                    background: anim["background"] as? String,
+                    background: anim["background"] as? UInt32,
                     themes: anim["themes"] as? [String]
                 )
             }

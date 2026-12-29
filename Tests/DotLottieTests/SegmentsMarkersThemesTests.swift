@@ -95,6 +95,16 @@ final class SegmentsMarkersThemesTests: XCTestCase {
         XCTAssertFalse(manifest?.animations.isEmpty ?? true, "coffee.lottie has at least one animation")
     }
 
+    func testManifestBackgroundIsANumber() {
+        let background = { (json: String) in
+            DotLottiePlayer(config: Config())
+                .parseManifestJSON(#"{"animations":[{"id":"a","background":\#(json)}]}"#)?
+                .animations.first?.background
+        }
+        XCTAssertEqual(background("4126537471"), 4_126_537_471)
+        XCTAssertNil(background("null"))
+    }
+
     func testManifestNilForRawJSON() {
         // A raw .json animation has no dotLottie manifest.
         let animation = makeMinimalAnimation()
